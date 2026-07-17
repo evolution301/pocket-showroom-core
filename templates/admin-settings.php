@@ -41,7 +41,7 @@ defined('ABSPATH') || exit;
         </h2>
 
         <div class="ps-tab-content" id="ps-tab-tools" style="display:none;">
-            <div class="ps-card" style="padding: 30px; max-width: 800px;">
+            <div class="ps-card" style="padding: 30px;">
                 <h3>
                     <?php _e('API Diagnostics', 'pocket-showroom'); ?>
                 </h3>
@@ -135,7 +135,7 @@ defined('ABSPATH') || exit;
         </div>
 
         <div class="ps-tab-content" id="ps-tab-shortcodes" style="display:none;">
-            <div class="ps-card" style="padding: 30px; max-width: 800px;">
+            <div class="ps-card" style="padding: 30px;">
                 <h3>
                     <?php _e('How to display the Showroom', 'pocket-showroom'); ?>
                 </h3>
@@ -223,8 +223,8 @@ defined('ABSPATH') || exit;
         </div>
 
         <div class="ps-tab-content" id="ps-tab-banner" style="display:none;">
-
-            <!-- Zone 1: Main settings — 2-column card grid -->
+            <div class="ps-card" style="padding: 30px;">
+                <!-- Zone 1: Main settings — 2-column card grid -->
             <div class="ps-banner-zone-top">
 
                 <!-- Card A: Banner Image -->
@@ -463,10 +463,12 @@ defined('ABSPATH') || exit;
             <div class="ps-banner-save-row">
                 <?php submit_button(__('Save Changes', 'pocket-showroom'), 'primary ps-btn ps-btn-primary', 'submit', false); ?>
             </div>
+            </div>
         </div>
 
         <div class="ps-tab-content" id="ps-tab-watermark" style="">
-            <div class="ps-settings-layout-3col">
+            <div class="ps-card" style="padding: 30px;">
+                <div class="ps-settings-layout-3col">
                 <!-- Col 1: Controls -->
                 <div class="ps-col-inputs">
                     <h3>
@@ -641,6 +643,7 @@ defined('ABSPATH') || exit;
                     </div>
                 </div>
             </div>
+        </div>
         </div>
 
         <?php foreach ($extra_tabs as $tab_id => $tab_label): ?>

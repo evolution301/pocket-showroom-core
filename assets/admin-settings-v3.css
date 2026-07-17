@@ -13,11 +13,9 @@
  */
 
 /* ─── PAGE WRAPPER ────────────────────────────────────────── */
-.ps-settings-page {
-    max-width: 1200px;
-    margin: 0 auto;
-    padding: 0 20px;
-    margin-top: -10px;
+.ps-settings-page.wrap {
+    max-width: none;
+    margin: 20px 20px 0 0;
 }
 
 /* ─── HEADER ──────────────────────────────────────────────── */
@@ -41,11 +39,11 @@
 .ps-settings-page .ps-diag-block,
 .ps-settings-page .ps-card {
     background: #fff;
-    border-radius: var(--ps-radius, 8px);
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
-    margin-bottom: 25px;
-    border: 1px solid #eee;
-    padding: 30px;
+    border: 1px solid #c3c4c7;
+    box-shadow: 0 1px 1px rgba(0, 0, 0, 0.04);
+    border-radius: 0px;
+    padding: 24px;
+    margin-bottom: 20px;
 }
 
 .ps-settings-page .ps-card-header {
