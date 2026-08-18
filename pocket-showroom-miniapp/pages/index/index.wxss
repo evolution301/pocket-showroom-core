@@ -1,0 +1,212 @@
+/* pages/index/index.wxss */
+
+.hero-section {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 60rpx 0 40rpx;
+}
+
+.hero-logo {
+  width: 120rpx;
+  height: 120rpx;
+  border-radius: 30rpx;
+  overflow: hidden;
+  box-shadow: 0 8rpx 24rpx rgba(26, 26, 46, 0.15);
+  margin-bottom: 24rpx;
+}
+
+.logo-img {
+  width: 100%;
+  height: 100%;
+}
+
+.hero-title {
+  font-size: 40rpx;
+  font-weight: 700;
+  color: #1a1a2e;
+  margin-bottom: 8rpx;
+}
+
+.hero-subtitle {
+  font-size: 26rpx;
+  color: #999;
+}
+
+/* 我的展厅卡片 */
+.my-store-card {
+  padding: 30rpx;
+  margin-top: 20rpx;
+}
+
+.store-info-row {
+  display: flex;
+  align-items: center;
+}
+
+.store-logo {
+  width: 96rpx;
+  height: 96rpx;
+  border-radius: 20rpx;
+  margin-right: 20rpx;
+  background: #f0f0f0;
+}
+
+.store-text {
+  flex: 1;
+}
+
+.store-name {
+  font-size: 32rpx;
+  font-weight: 600;
+  color: #1a1a2e;
+  margin-bottom: 4rpx;
+}
+
+.store-url {
+  font-size: 24rpx;
+  max-width: 400rpx;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.arrow-right {
+  font-size: 36rpx;
+  color: #ccc;
+  padding-left: 10rpx;
+}
+
+.store-action-row {
+  display: flex;
+  margin-top: 24rpx;
+  padding-top: 24rpx;
+  border-top: 1rpx solid #f0f0f0;
+  gap: 20rpx;
+}
+
+.action-btn {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 72rpx;
+  background: #f8f8f8;
+  border-radius: 12rpx;
+  font-size: 26rpx;
+  color: #333;
+}
+
+.action-icon {
+  margin-right: 8rpx;
+  font-size: 28rpx;
+}
+
+/* Share button rendered as <button open-type="share">: reset native button styles */
+button.action-btn.share-btn-inline {
+  margin: 0;
+  padding: 0;
+  line-height: normal;
+  border: none;
+  background: #f8f8f8;
+}
+
+button.action-btn.share-btn-inline::after {
+  border: none;
+}
+
+/* Add another showroom */
+.add-store-btn {
+  margin-top: 20rpx;
+  padding: 26rpx 0;
+  text-align: center;
+  background: #fff;
+  border: 2rpx dashed #c5cbe0;
+  border-radius: 16rpx;
+  font-size: 28rpx;
+  color: #1a1a2e;
+}
+
+/* 注册引导 */
+.register-prompt {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 60rpx 40rpx;
+  margin-top: 20rpx;
+  text-align: center;
+}
+
+.prompt-icon {
+  font-size: 80rpx;
+  margin-bottom: 20rpx;
+}
+
+.prompt-title {
+  font-size: 34rpx;
+  font-weight: 600;
+  color: #1a1a2e;
+  margin-bottom: 12rpx;
+}
+
+.prompt-desc {
+  font-size: 26rpx;
+  color: #999;
+  margin-bottom: 40rpx;
+}
+
+/* 使用说明 */
+.section-title {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #1a1a2e;
+  margin: 40rpx 0 20rpx;
+}
+
+.guide-steps {
+  background: #fff;
+  border-radius: 16rpx;
+  padding: 10rpx 30rpx;
+}
+
+.guide-step {
+  display: flex;
+  align-items: flex-start;
+  padding: 24rpx 0;
+  border-bottom: 1rpx solid #f5f5f5;
+}
+
+.guide-step:last-child {
+  border-bottom: none;
+}
+
+.step-num {
+  width: 48rpx;
+  height: 48rpx;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #1a1a2e, #16213e);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24rpx;
+  font-weight: 700;
+  margin-right: 20rpx;
+  flex-shrink: 0;
+}
+
+.step-content {
+  flex: 1;
+}
+
+.step-title {
+  font-size: 28rpx;
+  font-weight: 500;
+  color: #333;
+  margin-bottom: 4rpx;
+}
+
+.step-desc {
+  font-size: 24rpx;
+  color: #999;
+}

@@ -1,0 +1,65 @@
+---
+title: "Pocket Showroom Core — Module Dependency Graph"
+---
+graph TB
+    subgraph Bootstrap Layer
+        Main["pocket-showroom-core.php<br/>(Bootstrap / Loader)"]
+    end
+
+    subgraph Content Layer
+        CPT["PS_CPT_Registry<br/>(Custom Post Type + Taxonomy)"]
+        Meta["PS_Meta_Fields<br/>(Product Meta / Edit UI)"]
+        Social["PS_Social_Share<br/>(OG / Twitter Tags)"]
+    end
+
+    subgraph Data Layer
+        CSV["PS_CSV_Importer<br/>(Batch CSV Import)"]
+        REST["PS_REST_API<br/>(REST Endpoints + CORS)"]
+    end
+
+    subgraph Presentation Layer
+        Gallery["PS_Frontend_Gallery<br/>(Shortcode / AJAX Gallery)"]
+        Settings["PS_Settings<br/>(Admin Settings Page)"]
+    end
+
+    subgraph Asset Layer
+        Watermark["PS_Image_Watermarker<br/>(Auto Watermark on Upload)"]
+        Updater["PocketShowroom_Core_Updater<br/>(GitHub Auto-Update)"]
+    end
+
+    subgraph Mini App
+        CloudProxy["cloud/proxyApi<br/>(API Proxy)"]
+        CloudAuth["cloud/getOpenId<br/>(Auth)"]
+        Utils["utils/api.js<br/>(Request + Cache)"]
+        Pages["pages/*<br/>(6 Pages + Components)"]
+    end
+
+    Main -->|"require + init"| CPT
+    Main -->|"require + init"| Meta
+    Main -->|"require + init"| Social
+    Main -->|"require + init"| CSV
+    Main -->|"require + init"| Gallery
+    Main -->|"require + init"| Settings
+    Main -->|"require + init"| Watermark
+    Main -->|"require + init"| REST
+    Main -->|"require + init (priority 20)"| Updater
+
+    Gallery -->|"reads product meta"| Meta
+    Gallery -->|"queries ps_item posts"| CPT
+    REST -->|"reads product data"| CPT
+    REST -->|"reads meta fields"| Meta
+    REST -->|"reads settings"| Settings
+    CSV -->|"creates ps_item posts"| CPT
+    CSV -->|"sets product meta"| Meta
+    Watermark -->|"hooks attachment upload"| Meta
+    Social -->|"reads product meta for OG"| Meta
+
+    Pages -->|"wx.cloud.callFunction"| CloudProxy
+    CloudProxy -->|"HTTP GET wp-json/"| REST
+    Pages -->|"wx.cloud.callFunction"| CloudAuth
+    Utils -->|"wraps cloud proxy"| CloudProxy
+
+    style Main fill:#1a1a2e,color:#fff
+    style REST fill:#2563EB,color:#fff
+    style Gallery fill:#2563EB,color:#fff
+    style CSV fill:#2563EB,color:#fff

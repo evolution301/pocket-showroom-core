@@ -1,0 +1,10 @@
+{
+    "name": "proxyApi",
+    "version": "3.5.0",
+    "description": "Proxy requests to overseas WordPress REST API",
+    "main": "index.js",
+    "dependencies": {
+        "wx-server-sdk": "latest",
+        "got": "11.8.6"
+    }
+}

@@ -1,0 +1,41 @@
+{
+    "pages": [
+        "pages/index/index",
+        "pages/store/store",
+        "pages/detail/detail",
+        "pages/category/category",
+        "pages/register/register",
+        "pages/mine/mine"
+    ],
+    "window": {
+        "navigationBarBackgroundColor": "#1a1a2e",
+        "navigationBarTitleText": "Pocket Showroom",
+        "navigationBarTextStyle": "white",
+        "backgroundColor": "#f5f5f5",
+        "backgroundTextStyle": "dark"
+    },
+    "tabBar": {
+        "color": "#999",
+        "selectedColor": "#1a1a2e",
+        "backgroundColor": "#ffffff",
+        "borderStyle": "black",
+        "list": [
+            {
+                "pagePath": "pages/index/index",
+                "text": "Home",
+                "iconPath": "images/tab-home.png",
+                "selectedIconPath": "images/tab-home-active.png"
+            },
+            {
+                "pagePath": "pages/mine/mine",
+                "text": "Mine",
+                "iconPath": "images/tab-mine.png",
+                "selectedIconPath": "images/tab-mine-active.png"
+            }
+        ]
+    },
+    "cloud": true,
+    "lazyCodeLoading": "requiredComponents",
+    "sitemapLocation": "sitemap.json",
+    "style": "v2"
+}

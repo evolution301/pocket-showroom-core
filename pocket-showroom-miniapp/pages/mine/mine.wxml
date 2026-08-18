@@ -1,0 +1,70 @@
+<!-- pages/mine/mine.wxml -->
+<!-- My Page -->
+<view class="page-container">
+
+  <!-- Page Header -->
+  <view class="user-header">
+    <image src="/images/default-store.png" class="user-avatar" mode="aspectFill" />
+    <view class="user-info">
+      <text class="user-name">My Showroom</text>
+    </view>
+  </view>
+
+  <!-- My Showrooms (registered, multi-store supported) -->
+  <view class="section" wx:if="{{myStores.length > 0}}">
+    <view class="section-title">My Showrooms ({{myStores.length}})</view>
+    <view class="my-store-card card" wx:for="{{myStores}}" wx:key="_id">
+      <view class="store-row" bindtap="goToMyStore" data-id="{{item._id}}">
+        <image src="{{item.logo || '/images/default-store.png'}}" class="store-logo" mode="aspectFill" />
+        <view class="store-info">
+          <view class="store-name">{{item.storeName}}</view>
+          <view class="store-url text-muted">{{item.websiteUrl}}</view>
+        </view>
+      </view>
+
+      <view class="action-list">
+        <view class="action-item" bindtap="goToMyStore" data-id="{{item._id}}">
+          <text>📱 View My Showroom</text>
+          <text class="arrow">›</text>
+        </view>
+        <view class="action-item" bindtap="editStore" data-id="{{item._id}}">
+          <text>✏️ Edit Showroom Info</text>
+          <text class="arrow">›</text>
+        </view>
+        <button class="action-item share-btn" open-type="share" data-id="{{item._id}}">
+          <text>📤 Share with Clients</text>
+          <text class="arrow">›</text>
+        </button>
+      </view>
+    </view>
+
+    <view class="add-store-btn" bindtap="goToRegister">
+      <text>+ Add New Showroom</text>
+    </view>
+  </view>
+
+  <!-- Not registered -->
+  <view class="section" wx:if="{{myStores.length === 0 && !loading}}">
+    <view class="empty-state">
+      <view class="empty-text">You don't have a showroom yet</view>
+      <view class="empty-hint">Connect your website to set up your showroom in 1 minute</view>
+      <button class="btn btn-primary" style="margin-top: 30rpx;" bindtap="goToRegister">Register Now</button>
+    </view>
+  </view>
+
+  <!-- About -->
+  <view class="section">
+    <view class="section-title">About</view>
+    <view class="about-card card">
+      <view class="about-item">
+        <text class="about-label">Version</text>
+        <text class="about-value">{{version}}</text>
+      </view>
+      <view class="about-item">
+        <text class="about-label">Powered by</text>
+        <text class="about-value">Pocket Showroom</text>
+      </view>
+    </view>
+  </view>
+
+</view>

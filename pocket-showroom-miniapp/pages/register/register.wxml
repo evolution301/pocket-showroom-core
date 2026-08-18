@@ -1,0 +1,45 @@
+<!-- pages/register/register.wxml -->
+<!-- Register / Edit Showroom Page -->
+<view class="page-container">
+
+  <view class="page-title">{{isEdit ? 'Edit Showroom' : 'Register My Showroom'}}</view>
+  <view class="page-desc text-muted">Connect your WordPress site to create your product showroom</view>
+
+  <!-- Form -->
+  <view class="form-section card">
+
+    <view class="input-group">
+      <view class="input-label">Showroom Name *</view>
+      <input class="input-field" placeholder="e.g. Evergocasa Showroom" value="{{form.storeName}}" bindinput="onInput" data-field="storeName" />
+    </view>
+
+    <view class="input-group">
+      <view class="input-label">Website URL (WordPress) *</view>
+      <input class="input-field" placeholder="https://yoursite.com" value="{{form.websiteUrl}}" bindinput="onInput" data-field="websiteUrl" />
+      <view class="input-hint" wx:if="{{!isEdit}}">Enter your site URL. Pocket Showroom plugin required.</view>
+    </view>
+
+    <view class="input-group">
+      <view class="input-label">Showroom Logo (URL)</view>
+      <input class="input-field" placeholder="Logo image URL (optional)" value="{{form.logo}}" bindinput="onInput" data-field="logo" />
+    </view>
+
+    <view class="input-group">
+      <view class="input-label">Description</view>
+      <textarea class="input-field textarea-field" placeholder="A brief intro of your showroom (optional)" value="{{form.description}}" bindinput="onInput" data-field="description" maxlength="200" />
+    </view>
+
+
+  </view>
+
+  <!-- Verification Status -->
+  <view class="verify-status {{verifyStatus}}" wx:if="{{verifyMessage}}">
+    <text>{{verifyMessage}}</text>
+  </view>
+
+  <!-- Submit Button -->
+  <button class="btn btn-primary btn-block submit-btn" bindtap="onSubmit" disabled="{{submitting}}">
+    {{submitting ? 'Verifying...' : (isEdit ? 'Save Changes' : 'Register')}}
+  </button>
+
+</view>

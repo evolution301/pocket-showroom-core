@@ -1,0 +1,11 @@
+<!-- components/product-card/product-card.wxml -->
+<view class="product-card card" bindtap="goToDetail">
+  <view class="img-wrapper">
+    <image src="{{product.thumbSrc || product.thumbnail}}" class="product-img" mode="aspectFill" lazy-load="true" />
+  </view>
+  <view class="product-info">
+    <view class="product-title">{{product.title}}</view>
+    <view class="product-model text-muted" wx:if="{{product.model}}">{{product.model}}</view>
+    <view class="product-price" wx:if="{{product.price}}">{{product.price}}</view>
+  </view>
+</view>

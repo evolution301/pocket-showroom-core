@@ -1,9 +1,12 @@
 # Dependencies
 node_modules/
+vendor/
+.phpunit.cache/
 
 # IDE
 .idea/
 .vscode/
+.qoder/
 *.swp
 *.swo
 

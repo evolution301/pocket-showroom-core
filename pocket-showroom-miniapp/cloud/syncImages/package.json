@@ -1,0 +1,9 @@
+{
+    "name": "syncImages",
+    "version": "3.5.0",
+    "description": "Image CDN cache mapping: query existing url->fileID mappings, register new ones",
+    "main": "index.js",
+    "dependencies": {
+        "wx-server-sdk": "~2.6.3"
+    }
+}

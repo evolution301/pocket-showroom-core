@@ -1,0 +1,91 @@
+<!-- pages/index/index.wxml -->
+<!-- Home: Landing page + My store shortcut -->
+<view class="page-container">
+
+  <!-- Hero Section -->
+  <view class="hero-section">
+    <view class="hero-logo">
+      <image src="/images/logo.png" mode="aspectFit" class="logo-img" />
+    </view>
+    <view class="hero-title">Pocket Showroom</view>
+    <view class="hero-subtitle">Your portable product catalog, share with clients in one tap</view>
+  </view>
+
+  <!-- My Showroom Cards (registered users, multi-store supported) -->
+  <view class="my-store-card card" wx:for="{{myStores}}" wx:key="_id">
+    <view class="store-info-row" bindtap="goToMyStore" data-id="{{item._id}}">
+      <image src="{{item.logo || '/images/default-store.png'}}" class="store-logo" mode="aspectFill" />
+      <view class="store-text">
+        <view class="store-name">{{item.storeName}}</view>
+        <view class="store-url text-muted">{{item.websiteUrl}}</view>
+      </view>
+      <view class="arrow-right">›</view>
+    </view>
+    <view class="store-action-row">
+      <button class="action-btn share-btn-inline" open-type="share" data-id="{{item._id}}">
+        <text class="action-icon">📤</text>
+        <text>Share with Clients</text>
+      </button>
+      <view class="action-btn" catchtap="editMyStore" data-id="{{item._id}}">
+        <text class="action-icon">✏️</text>
+        <text>Edit Info</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- Add another showroom (when at least one exists) -->
+  <view class="add-store-btn" wx:if="{{myStores.length > 0 && !loading}}" bindtap="goToRegister">
+    <text>+ Add Another Showroom</text>
+  </view>
+
+  <!-- Not registered prompt -->
+  <view class="register-prompt card" wx:if="{{myStores.length === 0 && !loading}}">
+    <view class="prompt-icon">🏪</view>
+    <view class="prompt-title">Create Your Online Showroom</view>
+    <view class="prompt-desc">Connect your website and share your product catalog with clients</view>
+    <button class="btn btn-primary btn-block" bindtap="goToRegister">Register Now</button>
+  </view>
+
+  <!-- How It Works -->
+  <view class="guide-section" wx:if="{{!loading}}">
+    <view class="section-title">How It Works</view>
+    <view class="guide-steps">
+      <view class="guide-step">
+        <view class="step-num">1</view>
+        <view class="step-content">
+          <view class="step-title">Install Plugin</view>
+          <view class="step-desc">Install the Pocket Showroom plugin on your WordPress site</view>
+        </view>
+      </view>
+      <view class="guide-step">
+        <view class="step-num">2</view>
+        <view class="step-content">
+          <view class="step-title">Register & Connect</view>
+          <view class="step-desc">Register in the mini program and bind your website URL</view>
+        </view>
+      </view>
+      <view class="guide-step">
+        <view class="step-num">3</view>
+        <view class="step-content">
+          <view class="step-title">Share Showroom</view>
+          <view class="step-desc">Share your showroom link with clients to browse</view>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- Loading (Skeleton) -->
+  <view class="skeleton-container" wx:if="{{loading}}">
+    <!-- Hero Area -->
+    <view class="skeleton" style="width: 100%; height: 300rpx; margin-bottom: 30rpx;"></view>
+    
+    <!-- User Card / Action Area -->
+    <view class="skeleton" style="width: 100%; height: 220rpx; margin-bottom: 30rpx; border-radius: 16rpx;"></view>
+    
+    <!-- Guide List -->
+    <view class="skeleton" style="width: 100%; height: 120rpx; margin-bottom: 20rpx;"></view>
+    <view class="skeleton" style="width: 100%; height: 120rpx; margin-bottom: 20rpx;"></view>
+    <view class="skeleton" style="width: 100%; height: 120rpx; margin-bottom: 20rpx;"></view>
+  </view>
+
+</view>

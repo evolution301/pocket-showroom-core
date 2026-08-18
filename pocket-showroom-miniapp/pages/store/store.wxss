@@ -1,0 +1,174 @@
+/* pages/store/store.wxss */
+
+.store-page {
+  padding-bottom: 120rpx; /* 为底部联系栏留空间 */
+}
+
+/* Banner */
+.store-banner {
+  width: 100%;
+  height: 360rpx;
+  background-size: cover;
+  background-position: center;
+}
+
+.banner-overlay {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 40rpx;
+  box-sizing: border-box;
+}
+
+.banner-title {
+  font-size: 44rpx;
+  font-weight: 700;
+  color: #fff;
+  margin-bottom: 12rpx;
+  text-shadow: 0 2rpx 8rpx rgba(0,0,0,0.3);
+}
+
+.banner-desc {
+  font-size: 26rpx;
+  color: rgba(255,255,255,0.9);
+  line-height: 1.6;
+}
+
+/* 简版头部（无 Banner 时） */
+.store-header-simple {
+  display: flex;
+  align-items: center;
+  padding: 30rpx;
+  background: #1a1a2e;
+}
+
+.header-logo {
+  width: 72rpx;
+  height: 72rpx;
+  border-radius: 16rpx;
+  margin-right: 20rpx;
+  background: rgba(255,255,255,0.1);
+}
+
+.header-name {
+  font-size: 34rpx;
+  font-weight: 600;
+  color: #fff;
+}
+
+/* 搜索栏 */
+.search-bar {
+  padding: 16rpx 20rpx;
+  background: #fff;
+}
+
+.search-inner {
+  display: flex;
+  align-items: center;
+  height: 72rpx;
+  background: #f5f5f5;
+  border-radius: 36rpx;
+  padding: 0 24rpx;
+}
+
+.search-icon {
+  font-size: 28rpx;
+  margin-right: 12rpx;
+}
+
+.search-input {
+  flex: 1;
+  font-size: 28rpx;
+  height: 72rpx;
+  line-height: 72rpx;
+}
+
+.search-clear {
+  font-size: 28rpx;
+  color: #999;
+  padding: 10rpx;
+}
+
+/* 分类栏 */
+.category-bar {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding: 16rpx 20rpx;
+  background: #fff;
+  border-bottom: 1rpx solid #f0f0f0;
+  gap: 16rpx;
+  -webkit-overflow-scrolling: touch;
+}
+
+.category-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.cat-item {
+  flex-shrink: 0;
+  padding: 10rpx 32rpx;
+  border-radius: 36rpx;
+  font-size: 26rpx;
+  color: #666;
+  background: #f5f5f5;
+  transition: all 0.2s;
+  white-space: nowrap;
+}
+
+.cat-item.active {
+  background: #1a1a2e;
+  color: #fff;
+  font-weight: 500;
+}
+
+/* 产品网格 */
+.product-grid {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 20rpx;
+  justify-content: space-between;
+}
+
+product-card {
+  width: calc(50% - 10rpx);
+}
+
+/* 加载更多 */
+.load-more {
+  text-align: center;
+  padding: 30rpx 0;
+}
+
+/* 底部联系栏 */
+.contact-bar {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  padding: 16rpx 20rpx;
+  padding-bottom: calc(16rpx + env(safe-area-inset-bottom));
+  background: #fff;
+  box-shadow: 0 -4rpx 16rpx rgba(0,0,0,0.06);
+  gap: 12rpx;
+  z-index: 100;
+}
+
+.contact-btn {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 76rpx;
+  border-radius: 12rpx;
+  font-size: 26rpx;
+  font-weight: 500;
+  color: #fff;
+}
+
+.contact-btn.wechat { background: #07c160; }
+.contact-btn.email { background: #1a1a2e; }
+.contact-btn.phone { background: #3498db; }

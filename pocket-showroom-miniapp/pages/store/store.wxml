@@ -1,0 +1,77 @@
+<!-- pages/store/store.wxml -->
+<!-- Store Showroom Page: Banner + Product Grid + Search + Contact -->
+<view class="store-page">
+
+  <!-- Banner Area -->
+  <view class="store-banner" wx:if="{{banner.backgroundUrl}}" style="background-image: url({{banner.backgroundUrl}});">
+    <view class="banner-overlay" style="background: {{banner.overlayColor || 'rgba(0,0,0,0.4)'}};">
+      <view class="banner-title">{{banner.title || storeInfo.storeName}}</view>
+      <view class="banner-desc">{{banner.description}}</view>
+    </view>
+  </view>
+
+  <!-- Simple Header (no Banner) -->
+  <view class="store-header-simple" wx:if="{{!banner.backgroundUrl}}">
+    <image src="{{storeInfo.logo || '/images/default-store.png'}}" class="header-logo" mode="aspectFill" />
+    <view class="header-name">{{storeInfo.storeName}}</view>
+  </view>
+
+  <!-- Search Bar -->
+  <view class="search-bar">
+    <view class="search-inner">
+      <text class="search-icon">🔍</text>
+      <input class="search-input" placeholder="Search products..." value="{{searchKeyword}}" bindinput="onSearchInput" bindconfirm="onSearchConfirm" />
+      <text class="search-clear" wx:if="{{searchKeyword}}" bindtap="clearSearch">✕</text>
+    </view>
+  </view>
+
+  <!-- Category Filter -->
+  <view class="category-bar" wx:if="{{categories.length > 0}}">
+    <view class="cat-item {{activeCategory === '' ? 'active' : ''}}" bindtap="filterCategory" data-slug="">
+      All
+    </view>
+    <view class="cat-item {{activeCategory === item.slug ? 'active' : ''}}" 
+          wx:for="{{categories}}" wx:key="id" 
+          bindtap="filterCategory" data-slug="{{item.slug}}">
+      {{item.name}} ({{item.count}})
+    </view>
+  </view>
+
+  <!-- Product Grid -->
+  <view class="product-grid" wx:if="{{products.length > 0}}">
+    <product-card wx:for="{{products}}" wx:key="id" product="{{item}}" bind:click="goToDetail" data-id="{{item.id}}" />
+  </view>
+
+  <!-- Skeleton Loading (Grid) -->
+  <view class="product-grid" wx:if="{{loading && products.length === 0}}">
+    <view class="skeleton" style="width: 100%; height: 450rpx; border-radius: 16rpx;" wx:for="{{[1,2,3,4]}}" wx:key="*this"></view>
+  </view>
+
+  <!-- Empty State -->
+  <view class="empty-state" wx:if="{{!loading && products.length === 0}}">
+    <view class="empty-text">No Products</view>
+    <view class="empty-hint">This showroom hasn't uploaded any products yet</view>
+  </view>
+
+  <!-- Loading More -->
+  <view class="load-more" wx:if="{{loading}}">
+    <view class="loading-text">Loading...</view>
+  </view>
+  <view class="load-more" wx:if="{{!loading && !hasMore && products.length > 0}}">
+    <view class="loading-text text-muted">All products loaded</view>
+  </view>
+
+  <!-- Bottom Contact Bar -->
+  <view class="contact-bar" wx:if="{{storeInfo && hasContact}}">
+    <view class="contact-btn wechat" wx:if="{{storeInfo.contactWeChat}}" bindtap="contactWeChat">
+      <text>WeChat</text>
+    </view>
+    <view class="contact-btn email" wx:if="{{storeInfo.contactEmail}}" bindtap="contactEmail">
+      <text>Email</text>
+    </view>
+    <view class="contact-btn phone" wx:if="{{storeInfo.contactPhone}}" bindtap="contactPhone">
+      <text>Phone</text>
+    </view>
+  </view>
+
+</view>

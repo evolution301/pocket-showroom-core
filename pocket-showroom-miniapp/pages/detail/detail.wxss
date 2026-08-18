@@ -1,0 +1,136 @@
+/* pages/detail/detail.wxss */
+
+.detail-page {
+  padding-bottom: 120rpx;
+}
+
+/* 图片轮播 */
+.gallery-swiper {
+  width: 100%;
+  height: 600rpx;
+  background: #f0f0f0;
+}
+
+.gallery-img {
+  width: 100%;
+  height: 100%;
+}
+
+.gallery-counter {
+  position: absolute;
+  bottom: 20rpx;
+  right: 20rpx;
+  background: rgba(0,0,0,0.5);
+  color: #fff;
+  font-size: 22rpx;
+  padding: 4rpx 16rpx;
+  border-radius: 20rpx;
+  z-index: 10;
+}
+
+/* 信息卡片 */
+.info-card {
+  margin: 20rpx;
+  padding: 30rpx;
+}
+
+.product-name {
+  font-size: 36rpx;
+  font-weight: 700;
+  color: #1a1a2e;
+  margin-bottom: 8rpx;
+  line-height: 1.3;
+}
+
+.product-model {
+  font-size: 26rpx;
+  margin-bottom: 12rpx;
+}
+
+.product-price-lg {
+  font-size: 34rpx;
+  font-weight: 600;
+  color: #e74c3c;
+  margin-top: 8rpx;
+}
+
+/* 规格卡片 */
+.spec-card {
+  margin: 0 20rpx 20rpx;
+  padding: 30rpx;
+}
+
+.card-title {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #1a1a2e;
+  margin-bottom: 20rpx;
+  padding-bottom: 16rpx;
+  border-bottom: 1rpx solid #f0f0f0;
+}
+
+.spec-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 16rpx 0;
+  border-bottom: 1rpx solid #fafafa;
+}
+
+.spec-row:last-child {
+  border-bottom: none;
+}
+
+.spec-label {
+  font-size: 26rpx;
+  color: #999;
+  flex-shrink: 0;
+  margin-right: 20rpx;
+}
+
+.spec-value {
+  font-size: 26rpx;
+  color: #333;
+  font-weight: 500;
+  text-align: right;
+}
+
+/* 描述卡片 */
+.desc-card {
+  margin: 0 20rpx 20rpx;
+  padding: 30rpx;
+}
+
+.desc-content {
+  font-size: 28rpx;
+  color: #555;
+  line-height: 1.8;
+}
+
+/* 底部联系栏 */
+.contact-bar {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  padding: 16rpx 20rpx;
+  padding-bottom: calc(16rpx + env(safe-area-inset-bottom));
+  background: #fff;
+  box-shadow: 0 -4rpx 16rpx rgba(0,0,0,0.06);
+  gap: 12rpx;
+  z-index: 100;
+}
+
+.contact-btn {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 80rpx;
+  border-radius: 12rpx;
+  font-size: 28rpx;
+  font-weight: 500;
+  color: #fff;
+}
+
+.contact-btn.wechat { background: #07c160; }

@@ -1,0 +1,39 @@
+---
+title: "Pocket Showroom — System Context"
+---
+graph TB
+    subgraph Actors
+        Admin["WordPress Admin<br/>(B2B 商家)"]
+        Visitor["Site Visitor<br/>(B2B 买家)"]
+        MiniUser["WeChat Mini App User<br/>(微信端买家)"]
+    end
+
+    subgraph Pocket Showroom System
+        WP["WordPress Core<br/>(CMS Runtime)"]
+        Plugin["Pocket Showroom Core<br/>v3.4.21 (WordPress Plugin)"]
+        MiniApp["Pocket Showroom Mini App<br/>(微信小程序 v2.0.8)"]
+    end
+
+    subgraph External Systems
+        GitHub["GitHub<br/>evolution301/pocket-showroom-core"]
+        WPCloud["WeChat Cloud<br/>(Cloud Functions)"]
+        WPDB[("WordPress MySQL<br/>Database")]
+        WPMedia["WordPress Media<br/>Library (Filesystem)"]
+    end
+
+    Admin -->|"管理产品/分类/设置<br/>CSV 批量导入"| Plugin
+    Visitor -->|"浏览产品画廊<br/>查看产品详情<br/>社交分享"| WP
+    WP -->|"shortcode 渲染<br/>AJAX 请求"| Plugin
+    MiniUser -->|"浏览/搜索产品<br/>分类筛选"| MiniApp
+    MiniApp -->|"REST API 调用<br/>(via Cloud Proxy)"| WP
+    WPCloud -->|"proxyApi 转发<br/>getOpenId"| WP
+
+    Plugin -->|"读写产品/元数据"| WPDB
+    Plugin -->|"图片上传/水印"| WPMedia
+    Plugin -->|"自动更新检查<br/>ZIP 下载"| GitHub
+    WP -->|"wp-json REST API"| MiniApp
+
+    style Plugin fill:#2563EB,color:#fff
+    style MiniApp fill:#07C160,color:#fff
+    style WP fill:#21759B,color:#fff
+    style WPDB fill:#4479A1,color:#fff
