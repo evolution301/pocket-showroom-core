@@ -78,13 +78,29 @@ if (!function_exists('add_option')) {
     }
 }
 if (!function_exists('get_transient')) {
-    function get_transient($transient) { return false; }
+    /** @var array In-memory transient store for tests */
+    global $_wp_transients;
+    if (!isset($_wp_transients) || !is_array($_wp_transients)) {
+        $_wp_transients = [];
+    }
+    function get_transient($transient) {
+        global $_wp_transients;
+        return $_wp_transients[$transient] ?? false;
+    }
 }
 if (!function_exists('set_transient')) {
-    function set_transient($transient, $value, $expiration = 0) { return true; }
+    function set_transient($transient, $value, $expiration = 0) {
+        global $_wp_transients;
+        $_wp_transients[$transient] = $value;
+        return true;
+    }
 }
 if (!function_exists('delete_transient')) {
-    function delete_transient($transient) { return true; }
+    function delete_transient($transient) {
+        global $_wp_transients;
+        unset($_wp_transients[$transient]);
+        return true;
+    }
 }
 if (!function_exists('wp_generate_password')) {
     function wp_generate_password($length = 12, $special_chars = true) {
@@ -167,7 +183,18 @@ if (!function_exists('wp_attachment_is_image')) {
     function wp_attachment_is_image($post_id) { return false; }
 }
 if (!function_exists('get_posts')) {
-    function get_posts($args = []) { return []; }
+    /**
+     * Stub with a test hook: set $_ps_test_get_posts_handler to a
+     * callable($args): array to resolve posts per query (used to simulate
+     * existing products found by SKU).
+     */
+    function get_posts($args = []) {
+        global $_ps_test_get_posts_handler;
+        if (is_callable($_ps_test_get_posts_handler ?? null)) {
+            return call_user_func($_ps_test_get_posts_handler, $args);
+        }
+        return [];
+    }
 }
 if (!function_exists('current_user_can')) {
     function current_user_can($capability) { return true; }
@@ -182,10 +209,18 @@ if (!function_exists('check_admin_referer')) {
     function check_admin_referer($action = -1, $query_arg = '_wpnonce') { return true; }
 }
 if (!function_exists('wp_send_json_success')) {
-    function wp_send_json_success($data = null, $status_code = null) {}
+    /**
+     * Mimics wp_send_json_success() + wp_die(): records the payload and
+     * interrupts execution so handler code paths after the call never run.
+     */
+    function wp_send_json_success($data = null, $status_code = null) {
+        throw new PS_Json_Response(true, $data);
+    }
 }
 if (!function_exists('wp_send_json_error')) {
-    function wp_send_json_error($data = null, $status_code = null) {}
+    function wp_send_json_error($data = null, $status_code = null) {
+        throw new PS_Json_Response(false, $data);
+    }
 }
 if (!function_exists('wp_redirect')) {
     function wp_redirect($location, $status = 302) { return true; }
@@ -202,13 +237,54 @@ if (!function_exists('current_time')) {
     }
 }
 if (!function_exists('wp_insert_post')) {
-    function wp_insert_post($postarr, $wp_error = false) { return 1; }
+    /**
+     * Stub with test hooks: set $_ps_test_insert_post_handler to a
+     * callable($postarr): mixed to override the result per row.
+     * Inserts are recorded in $_ps_test_inserted_posts.
+     */
+    function wp_insert_post($postarr, $wp_error = false) {
+        global $_ps_test_insert_post_handler, $_ps_test_inserted_posts, $_ps_test_next_post_id;
+        if (!isset($_ps_test_inserted_posts) || !is_array($_ps_test_inserted_posts)) {
+            $_ps_test_inserted_posts = [];
+        }
+        if (!isset($_ps_test_next_post_id)) {
+            $_ps_test_next_post_id = 1000;
+        }
+        $_ps_test_inserted_posts[] = $postarr;
+        if (is_callable($_ps_test_insert_post_handler ?? null)) {
+            return call_user_func($_ps_test_insert_post_handler, $postarr);
+        }
+        return $_ps_test_next_post_id++;
+    }
 }
 if (!function_exists('wp_update_post')) {
-    function wp_update_post($postarr, $wp_error = false) { return 0; }
+    /**
+     * Stub with test hooks: set $_ps_test_update_post_handler to override.
+     * Updates are recorded in $_ps_test_updated_posts. Returns the post ID
+     * by default (matching WP success semantics).
+     */
+    function wp_update_post($postarr, $wp_error = false) {
+        global $_ps_test_update_post_handler, $_ps_test_updated_posts;
+        if (!isset($_ps_test_updated_posts) || !is_array($_ps_test_updated_posts)) {
+            $_ps_test_updated_posts = [];
+        }
+        if (is_callable($_ps_test_update_post_handler ?? null)) {
+            return call_user_func($_ps_test_update_post_handler, $postarr);
+        }
+        $_ps_test_updated_posts[] = $postarr;
+        return (int) ($postarr['ID'] ?? 0);
+    }
 }
 if (!function_exists('update_post_meta')) {
-    function update_post_meta($post_id, $meta_key, $meta_value) { return true; }
+    /** Writes are recorded in $_ps_test_post_meta[$post_id][$meta_key]. */
+    function update_post_meta($post_id, $meta_key, $meta_value) {
+        global $_ps_test_post_meta;
+        if (!isset($_ps_test_post_meta) || !is_array($_ps_test_post_meta)) {
+            $_ps_test_post_meta = [];
+        }
+        $_ps_test_post_meta[$post_id][$meta_key] = $meta_value;
+        return true;
+    }
 }
 if (!function_exists('wp_set_object_terms')) {
     function wp_set_object_terms($post_id, $terms, $taxonomy, $append = false) { return []; }
@@ -242,6 +318,26 @@ if (!function_exists('__return_true')) {
 }
 
 // ─── WordPress Stub Classes ──────────────────────────────────────────────────
+
+if (!class_exists('PS_Json_Response')) {
+    /**
+     * Thrown by the wp_send_json_success() / wp_send_json_error() stubs to
+     * emulate the wp_die() that follows them in WordPress. Tests catch it to
+     * inspect the AJAX payload.
+     */
+    class PS_Json_Response extends \Exception
+    {
+        public $success;
+        public $data;
+
+        public function __construct(bool $success, $data = null)
+        {
+            parent::__construct($success ? 'wp_send_json_success' : 'wp_send_json_error');
+            $this->success = $success;
+            $this->data    = $data;
+        }
+    }
+}
 
 if (!class_exists('WP_REST_Response')) {
     class WP_REST_Response
