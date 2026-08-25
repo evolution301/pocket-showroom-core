@@ -1,4 +1,5 @@
 /* pages/detail/detail.wxss */
+@import "../../styles/theme-zh.wxss";
 
 .detail-page {
   padding-bottom: 120rpx;

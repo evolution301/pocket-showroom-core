@@ -1,4 +1,5 @@
 /* components/product-card/product-card.wxss */
+@import "../../styles/theme-zh.wxss";
 .card {
   background: #fff;
   border-radius: 16rpx;

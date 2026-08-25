@@ -13,7 +13,13 @@ Page({
             storeName: '',
             websiteUrl: '',
             logo: '',
-            description: ''
+            description: '',
+            lang: '',
+            contacts: {
+                phone: '',
+                wechatQr: '',
+                custom: []
+            }
         },
         verifyStatus: '',    // 'success' | 'error' | ''
         verifyMessage: '',
@@ -41,19 +47,33 @@ Page({
 
         fetchStore.then(store => {
             if (store) {
+                const storeContacts = store.contacts || {};
                 this.setData({
                     existingId: store._id,
                     form: {
                         storeName: store.storeName || '',
                         websiteUrl: store.websiteUrl || '',
                         logo: store.logo || '',
-                        description: store.description || ''
+                        description: store.description || '',
+                        lang: store.lang || '',
+                        contacts: {
+                            phone: storeContacts.phone || '',
+                            wechatQr: storeContacts.wechatQr || '',
+                            custom: storeContacts.custom || []
+                        }
                     }
                 });
             }
         }).catch(err => {
             console.error('Failed to load existing store', err);
         });
+    },
+
+    /**
+     * Language picker (required): 'zh' Chinese luxury skin / 'en' default skin
+     */
+    onLangPick: function (e) {
+        this.setData({ 'form.lang': e.currentTarget.dataset.lang });
     },
 
     /**
@@ -69,12 +89,89 @@ Page({
     },
 
     /**
+     * Choose and upload a WeChat QR code image to cloud storage
+     */
+    onChooseWechatQr: function () {
+        if (!biz.checkCloudAvailable()) {
+            wx.showToast({ title: 'Cloud not available', icon: 'none' });
+            return;
+        }
+        wx.chooseImage({
+            count: 1,
+            sizeType: ['compressed'],
+            sourceType: ['album', 'camera'],
+            success: (res) => {
+                const filePath = res.tempFilePaths[0];
+                const cloudPath = 'store-contacts/' + Date.now() + '-' + Math.floor(Math.random() * 100000) + '.jpg';
+                wx.showLoading({ title: 'Uploading...' });
+                wx.cloud.uploadFile({
+                    cloudPath: cloudPath,
+                    filePath: filePath,
+                    success: (up) => {
+                        wx.hideLoading();
+                        this.setData({ 'form.contacts.wechatQr': up.fileID });
+                    },
+                    fail: () => {
+                        wx.hideLoading();
+                        wx.showToast({ title: 'Upload failed', icon: 'none' });
+                    }
+                });
+            }
+        });
+    },
+
+    /**
+     * Remove the uploaded WeChat QR image
+     */
+    onRemoveWechatQr: function () {
+        this.setData({ 'form.contacts.wechatQr': '' });
+    },
+
+    /**
+     * Add a custom contact row
+     */
+    onAddCustomContact: function () {
+        const custom = this.data.form.contacts.custom.slice();
+        custom.push({ label: '', value: '' });
+        this.setData({ 'form.contacts.custom': custom });
+    },
+
+    /**
+     * Remove a custom contact row by index
+     */
+    onRemoveCustomContact: function (e) {
+        const index = e.currentTarget.dataset.index;
+        const custom = this.data.form.contacts.custom.filter((item, i) => i !== index);
+        this.setData({ 'form.contacts.custom': custom });
+    },
+
+    /**
+     * Handle custom contact input (label / value) by row index.
+     * Avoids object spread / computed properties (@babel runtime not built).
+     */
+    onCustomInput: function (e) {
+        const index = e.currentTarget.dataset.index;
+        const field = e.currentTarget.dataset.field;
+        const custom = this.data.form.contacts.custom.slice();
+        if (field === 'label') {
+            custom[index] = { label: e.detail.value, value: custom[index].value };
+        } else {
+            custom[index] = { label: custom[index].label, value: e.detail.value };
+        }
+        this.setData({ 'form.contacts.custom': custom });
+    },
+
+    /**
      * Submit form
      */
     onSubmit: function () {
         const form = this.data.form;
 
         // Basic validation
+        if (!form.lang) {
+            wx.showToast({ title: '请选择界面语言 / Choose UI language', icon: 'none', duration: 2500 });
+            return;
+        }
         if (!form.storeName.trim()) {
             wx.showToast({ title: 'Name is required', icon: 'error' });
             return;
@@ -110,6 +207,15 @@ Page({
             return;
         }
 
+        // Normalize websiteUrl to scheme + host only (strip any /wp-json/... path).
+        // Users often paste the full ping URL (e.g. https://site.com/wp-json/pocket-showroom/v1/ping);
+        // keeping the path makes the cloud proxy double-prefix and return a 404.
+        const originMatch = url.match(/^(https?:\/\/[^\/]+)/);
+        if (originMatch) {
+            url = originMatch[1];
+            form.websiteUrl = url; // keep local form reference in sync
+            this.setData({ 'form.websiteUrl': url });
+        }
 
         this.setData({ submitting: true, verifyStatus: '', verifyMessage: '' });
 
@@ -179,11 +285,26 @@ Page({
             return;
         }
         const db = wx.cloud.database();
+        // Build contacts payload, dropping empty custom rows and empty fields.
+        const rawContacts = form.contacts || {};
+        const custom = (rawContacts.custom || []).filter(c => {
+            return (c.label || '').trim() !== '' || (c.value || '').trim() !== '';
+        }).map(c => ({
+            label: (c.label || '').trim(),
+            value: (c.value || '').trim()
+        }));
+        const contacts = {
+            phone: (rawContacts.phone || '').trim(),
+            wechatQr: rawContacts.wechatQr || '',
+            custom: custom
+        };
         const storeData = {
             storeName: form.storeName.trim(),
             websiteUrl: form.websiteUrl.trim().replace(/\/+$/, ''),
             logo: form.logo.trim(),
             description: form.description.trim(),
+            lang: form.lang,
+            contacts: contacts,
             updatedAt: db.serverDate()
         };
 

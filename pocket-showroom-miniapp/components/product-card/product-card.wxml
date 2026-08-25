@@ -1,5 +1,5 @@
 <!-- components/product-card/product-card.wxml -->
-<view class="product-card card" bindtap="goToDetail">
+<view class="product-card card theme-{{lang}}" bindtap="goToDetail">
   <view class="img-wrapper">
     <image src="{{product.thumbSrc || product.thumbnail}}" class="product-img" mode="aspectFill" lazy-load="true" />
   </view>

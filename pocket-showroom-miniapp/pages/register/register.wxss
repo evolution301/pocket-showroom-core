@@ -59,3 +59,66 @@
   margin-top: 30rpx;
   margin-bottom: 60rpx;
 }
+
+/* ===== Language picker (required, two UI skins) ===== */
+.lang-picker {
+  display: flex;
+  gap: 20rpx;
+}
+
+.lang-option {
+  flex: 1;
+  padding: 28rpx 24rpx;
+  border: 2rpx solid #e0e0e0;
+  border-radius: 12rpx;
+  background: #fafafa;
+  text-align: center;
+  transition: all 0.2s;
+}
+
+.lang-main {
+  font-size: 32rpx;
+  font-weight: 600;
+  color: #333;
+  margin-bottom: 8rpx;
+}
+
+.lang-main-zh {
+  font-family: "Noto Serif SC", "Songti SC", STSong, serif;
+  letter-spacing: 4rpx;
+}
+
+.lang-sub {
+  font-size: 22rpx;
+  color: #999;
+  letter-spacing: 1rpx;
+}
+
+/* Chinese skin preview: cream ground, ink serif, square corners */
+.lang-option.active-zh {
+  background: #f4f0e8;
+  border-color: #10131a;
+  border-radius: 0;
+}
+
+.lang-option.active-zh .lang-main {
+  color: #10131a;
+}
+
+.lang-option.active-zh .lang-sub {
+  color: rgba(16, 19, 26, 0.55);
+}
+
+/* English skin preview: current modern look */
+.lang-option.active-en {
+  background: #1a1a2e;
+  border-color: #1a1a2e;
+}
+
+.lang-option.active-en .lang-main {
+  color: #fff;
+}
+
+.lang-option.active-en .lang-sub {
+  color: rgba(255, 255, 255, 0.7);
+}

@@ -3,13 +3,16 @@
 
 const api = require('../../utils/api');
 const biz = require('../../utils/biz');
+const i18n = require('../../utils/i18n');
 
 Page({
     data: {
         storeId: '',
         websiteUrl: '',
         categories: [],
-        loading: true
+        loading: true,
+        lang: 'en',
+        L: i18n.strings('en')
     },
 
     onLoad: function (options) {
@@ -22,7 +25,11 @@ Page({
         if (!biz.checkCloudAvailable()) return;
         const db = wx.cloud.database();
         db.collection('stores').doc(storeId).get().then(res => {
-            this.setData({ websiteUrl: res.data.websiteUrl });
+            const lang = res.data.lang === 'zh' ? 'zh' : 'en';
+            this.setData({ websiteUrl: res.data.websiteUrl, lang: lang, L: i18n.strings(lang) });
+            if (lang === 'zh') {
+                wx.setNavigationBarColor({ frontColor: '#000000', backgroundColor: '#f4f0e8' });
+            }
             return api.getCategories(res.data.websiteUrl);
         }).then(data => {
             this.setData({

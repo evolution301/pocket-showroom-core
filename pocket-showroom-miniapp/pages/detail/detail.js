@@ -4,6 +4,7 @@
 const api = require('../../utils/api');
 const biz = require('../../utils/biz');
 const imgcache = require('../../utils/imgcache');
+const i18n = require('../../utils/i18n');
 
 Page({
     data: {
@@ -14,7 +15,9 @@ Page({
         currentImageIndex: 0,
         hasSpecs: false,
         hasContact: false,
-        loading: true
+        loading: true,
+        lang: 'en',
+        L: i18n.strings('en')
     },
 
     onLoad: function (options) {
@@ -37,11 +40,19 @@ Page({
         db.collection('stores').doc(storeId).get().then(res => {
             const store = res.data;
             const hasContact = !!(store.contactWeChat);
+            const lang = store.lang === 'zh' ? 'zh' : 'en';
 
             this.setData({
                 storeInfo: store,
-                hasContact: hasContact
+                hasContact: hasContact,
+                lang: lang,
+                L: i18n.strings(lang)
             });
+
+            // Chinese skin pairs with a cream navigation bar
+            if (lang === 'zh') {
+                wx.setNavigationBarColor({ frontColor: '#000000', backgroundColor: '#f4f0e8' });
+            }
 
             // 2. Fetch product detail using store's websiteUrl
             return api.getProduct(store.websiteUrl, productId);

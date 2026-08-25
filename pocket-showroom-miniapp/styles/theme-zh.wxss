@@ -1,0 +1,182 @@
+/* styles/theme-zh.wxss */
+/* Chinese luxury skin — mirrors the evergocasa.cn (egc) plugin UI:
+   warm cream ground, ink serif headlines, square corners, hairline rules,
+   letter-spaced eyebrow labels. Scoped under .theme-zh so the English
+   skin (default) is untouched. */
+
+.theme-zh {
+  min-height: 100vh;
+  background: #f4f0e8;
+  color: #10131a;
+  --zh-serif: "Noto Serif SC", "Cormorant Garamond", "Songti SC", STSong, serif;
+  --zh-hairline: rgba(16, 19, 26, 0.16);
+  --zh-soft: rgba(16, 19, 26, 0.55);
+}
+
+/* ===== Shared primitives ===== */
+.theme-zh .card {
+  background: #f9f6ef;
+  border-radius: 0;
+  box-shadow: none;
+  border: 1rpx solid var(--zh-hairline);
+}
+
+.theme-zh .text-muted { color: var(--zh-soft); }
+
+.theme-zh .loading-text,
+.theme-zh .empty-text { color: var(--zh-soft); }
+
+.theme-zh .empty-hint { color: rgba(16, 19, 26, 0.35); }
+
+.theme-zh .skeleton { background: #eae4d8; border-radius: 0; }
+
+/* ===== Store page ===== */
+.theme-zh .store-banner .banner-title {
+  font-family: var(--zh-serif);
+  font-weight: 500;
+  font-size: 56rpx;
+  letter-spacing: 6rpx;
+  text-shadow: none;
+}
+
+.theme-zh .store-banner .banner-desc {
+  font-size: 22rpx;
+  letter-spacing: 6rpx;
+  color: rgba(244, 240, 232, 0.75);
+}
+
+.theme-zh .store-header-simple { background: #10131a; }
+
+.theme-zh .header-logo { border-radius: 0; }
+
+.theme-zh .header-name {
+  font-family: var(--zh-serif);
+  font-weight: 500;
+  letter-spacing: 4rpx;
+  color: #f4f0e8;
+}
+
+.theme-zh .search-bar { background: transparent; }
+
+.theme-zh .search-inner {
+  background: transparent;
+  border-radius: 0;
+  border-bottom: 1rpx solid var(--zh-hairline);
+  padding: 0 8rpx;
+}
+
+.theme-zh .category-bar {
+  background: transparent;
+  border-bottom: 1rpx solid var(--zh-hairline);
+}
+
+.theme-zh .cat-item {
+  background: transparent;
+  border: 1rpx solid var(--zh-hairline);
+  border-radius: 0;
+  color: #10131a;
+  letter-spacing: 2rpx;
+}
+
+.theme-zh .cat-item.active {
+  background: #10131a;
+  color: #f4f0e8;
+  border-color: #10131a;
+  font-weight: 500;
+}
+
+.theme-zh .contact-bar {
+  background: #f4f0e8;
+  box-shadow: none;
+  border-top: 1rpx solid var(--zh-hairline);
+}
+
+.theme-zh .contact-btn {
+  border-radius: 0;
+  letter-spacing: 4rpx;
+  font-weight: 500;
+}
+
+.theme-zh .contact-btn.wechat { background: #10131a; color: #f4f0e8; }
+.theme-zh .contact-btn.email { background: transparent; color: #10131a; border: 1rpx solid #10131a; }
+.theme-zh .contact-btn.phone { background: transparent; color: #10131a; border: 1rpx solid #10131a; }
+
+/* ===== Detail page ===== */
+.theme-zh .gallery-counter { border-radius: 0; }
+
+.theme-zh .product-name {
+  font-family: var(--zh-serif);
+  font-weight: 500;
+  font-size: 44rpx;
+  letter-spacing: 3rpx;
+  color: #10131a;
+}
+
+.theme-zh .product-model { letter-spacing: 2rpx; }
+
+.theme-zh .product-price-lg {
+  font-family: var(--zh-serif);
+  color: #10131a;
+  letter-spacing: 2rpx;
+}
+
+.theme-zh .card-title {
+  font-family: var(--zh-serif);
+  font-weight: 500;
+  letter-spacing: 6rpx;
+  color: #10131a;
+  border-bottom: 1rpx solid var(--zh-hairline);
+}
+
+.theme-zh .spec-row { border-bottom: 1rpx solid rgba(16, 19, 26, 0.08); }
+
+.theme-zh .spec-label { color: var(--zh-soft); letter-spacing: 2rpx; }
+
+.theme-zh .spec-value { color: #10131a; }
+
+.theme-zh .desc-content { color: rgba(16, 19, 26, 0.75); }
+
+/* ===== Category page ===== */
+.theme-zh .page-title {
+  font-family: var(--zh-serif);
+  font-weight: 500;
+  letter-spacing: 8rpx;
+  color: #10131a;
+}
+
+.theme-zh .cat-name {
+  font-family: var(--zh-serif);
+  letter-spacing: 2rpx;
+  color: #10131a;
+}
+
+.theme-zh .cat-count { letter-spacing: 2rpx; }
+
+.theme-zh .arrow { color: var(--zh-soft); }
+
+/* ===== Product card ===== */
+.theme-zh.card {
+  background: transparent;
+  border: none;
+}
+
+.theme-zh .img-wrapper { background: #eae4d8; }
+
+.theme-zh .product-title {
+  font-family: var(--zh-serif);
+  font-weight: 500;
+  letter-spacing: 2rpx;
+  color: #10131a;
+}
+
+.theme-zh .product-model {
+  letter-spacing: 3rpx;
+  color: var(--zh-soft);
+}
+
+.theme-zh .product-price {
+  font-family: var(--zh-serif);
+  font-weight: 500;
+  letter-spacing: 2rpx;
+  color: #10131a;
+}

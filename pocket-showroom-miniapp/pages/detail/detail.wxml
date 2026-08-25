@@ -1,6 +1,6 @@
 <!-- pages/detail/detail.wxml -->
 <!-- Product Detail Page: Image Gallery + Specs + Description -->
-<view class="detail-page">
+<view class="detail-page theme-{{lang}}">
 
   <!-- Image Gallery -->
   <!-- Skeleton Loading -->
@@ -26,28 +26,28 @@
   <!-- Basic Info Card -->
   <view class="info-card card" wx:if="{{product.title}}">
     <view class="product-name">{{product.title}}</view>
-    <view class="product-model text-muted" wx:if="{{product.model}}">Model: {{product.model}}</view>
+    <view class="product-model text-muted" wx:if="{{product.model}}">{{L.model}}: {{product.model}}</view>
     <view class="product-price-lg" wx:if="{{product.price}}">EXW: {{product.price}}</view>
   </view>
 
   <!-- Specifications -->
   <view class="spec-card card" wx:if="{{hasSpecs}}">
-    <view class="card-title">Specifications</view>
+    <view class="card-title">{{L.specs}}</view>
     
     <view class="spec-row" wx:if="{{product.material}}">
-      <text class="spec-label">Material</text>
+      <text class="spec-label">{{L.material}}</text>
       <text class="spec-value">{{product.material}}</text>
     </view>
     <view class="spec-row" wx:if="{{product.moq}}">
-      <text class="spec-label">MOQ</text>
+      <text class="spec-label">{{L.moq}}</text>
       <text class="spec-value">{{product.moq}}</text>
     </view>
     <view class="spec-row" wx:if="{{product.loading}}">
-      <text class="spec-label">Loading (40HQ)</text>
+      <text class="spec-label">{{L.loading40}}</text>
       <text class="spec-value">{{product.loading}}</text>
     </view>
     <view class="spec-row" wx:if="{{product.leadTime}}">
-      <text class="spec-label">Lead Time</text>
+      <text class="spec-label">{{L.leadTime}}</text>
       <text class="spec-value">{{product.leadTime}}</text>
     </view>
 
@@ -70,14 +70,14 @@
 
   <!-- Product Description -->
   <view class="desc-card card" wx:if="{{product.description}}">
-    <view class="card-title">Description</view>
+    <view class="card-title">{{L.desc}}</view>
     <rich-text nodes="{{product.description}}" class="desc-content"></rich-text>
   </view>
 
   <!-- Bottom Contact Bar -->
   <view class="contact-bar" wx:if="{{storeInfo && hasContact}}">
     <view class="contact-btn wechat" wx:if="{{storeInfo.contactWeChat}}" bindtap="contactWeChat">
-      <text>WeChat Inquiry</text>
+      <text>{{L.wechatInquiry}}</text>
     </view>
   </view>
 

@@ -7,6 +7,11 @@ Component({
         product: {
             type: Object,
             value: {}
+        },
+        // 'zh' renders the Chinese luxury skin, 'en' the default skin
+        lang: {
+            type: String,
+            value: 'en'
         }
     },
 

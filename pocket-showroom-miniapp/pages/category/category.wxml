@@ -1,24 +1,24 @@
 <!-- pages/category/category.wxml -->
 <!-- Category Filter Page -->
-<view class="page-container">
+<view class="page-container theme-{{lang}}">
 
-  <view class="page-title">Categories</view>
+  <view class="page-title">{{L.categories}}</view>
 
   <!-- Category List -->
   <view class="category-list" wx:if="{{categories.length > 0}}">
     <view class="category-item card" wx:for="{{categories}}" wx:key="id" bindtap="selectCategory" data-slug="{{item.slug}}" data-name="{{item.name}}">
       <view class="cat-name">{{item.name}}</view>
-      <view class="cat-count">{{item.count}} products</view>
+      <view class="cat-count">{{item.count}} {{L.products}}</view>
       <view class="arrow">›</view>
     </view>
   </view>
 
   <view class="empty-state" wx:if="{{!loading && categories.length === 0}}">
-    <view class="empty-text">No categories</view>
+    <view class="empty-text">{{L.noCategories}}</view>
   </view>
 
   <view class="loading-container" wx:if="{{loading}}">
-    <view class="loading-text">Loading...</view>
+    <view class="loading-text">{{L.loading}}</view>
   </view>
 
 </view>

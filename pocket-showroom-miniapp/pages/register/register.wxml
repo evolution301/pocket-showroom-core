@@ -9,6 +9,21 @@
   <view class="form-section card">
 
     <view class="input-group">
+      <view class="input-label">Showroom UI Language / 展厅界面语言 *</view>
+      <view class="lang-picker">
+        <view class="lang-option {{form.lang === 'zh' ? 'active-zh' : ''}}" bindtap="onLangPick" data-lang="zh">
+          <view class="lang-main lang-main-zh">中文</view>
+          <view class="lang-sub">意式奢华 · 衬线米白</view>
+        </view>
+        <view class="lang-option {{form.lang === 'en' ? 'active-en' : ''}}" bindtap="onLangPick" data-lang="en">
+          <view class="lang-main">English</view>
+          <view class="lang-sub">Modern · Clean</view>
+        </view>
+      </view>
+      <view class="input-hint">Clients browsing this showroom will see the matching UI. / 客户浏览该展厅时将看到对应界面。</view>
+    </view>
+
+    <view class="input-group">
       <view class="input-label">Showroom Name *</view>
       <input class="input-field" placeholder="e.g. Evergocasa Showroom" value="{{form.storeName}}" bindinput="onInput" data-field="storeName" />
     </view>

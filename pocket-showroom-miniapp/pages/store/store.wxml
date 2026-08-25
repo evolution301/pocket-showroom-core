@@ -1,6 +1,6 @@
 <!-- pages/store/store.wxml -->
 <!-- Store Showroom Page: Banner + Product Grid + Search + Contact -->
-<view class="store-page">
+<view class="store-page theme-{{lang}}">
 
   <!-- Banner Area -->
   <view class="store-banner" wx:if="{{banner.backgroundUrl}}" style="background-image: url({{banner.backgroundUrl}});">
@@ -20,7 +20,7 @@
   <view class="search-bar">
     <view class="search-inner">
       <text class="search-icon">🔍</text>
-      <input class="search-input" placeholder="Search products..." value="{{searchKeyword}}" bindinput="onSearchInput" bindconfirm="onSearchConfirm" />
+      <input class="search-input" placeholder="{{L.search}}" value="{{searchKeyword}}" bindinput="onSearchInput" bindconfirm="onSearchConfirm" />
       <text class="search-clear" wx:if="{{searchKeyword}}" bindtap="clearSearch">✕</text>
     </view>
   </view>
@@ -28,7 +28,7 @@
   <!-- Category Filter -->
   <view class="category-bar" wx:if="{{categories.length > 0}}">
     <view class="cat-item {{activeCategory === '' ? 'active' : ''}}" bindtap="filterCategory" data-slug="">
-      All
+      {{L.all}}
     </view>
     <view class="cat-item {{activeCategory === item.slug ? 'active' : ''}}" 
           wx:for="{{categories}}" wx:key="id" 
@@ -39,7 +39,7 @@
 
   <!-- Product Grid -->
   <view class="product-grid" wx:if="{{products.length > 0}}">
-    <product-card wx:for="{{products}}" wx:key="id" product="{{item}}" bind:click="goToDetail" data-id="{{item.id}}" />
+    <product-card wx:for="{{products}}" wx:key="id" product="{{item}}" lang="{{lang}}" bind:click="goToDetail" data-id="{{item.id}}" />
   </view>
 
   <!-- Skeleton Loading (Grid) -->
@@ -49,28 +49,28 @@
 
   <!-- Empty State -->
   <view class="empty-state" wx:if="{{!loading && products.length === 0}}">
-    <view class="empty-text">No Products</view>
-    <view class="empty-hint">This showroom hasn't uploaded any products yet</view>
+    <view class="empty-text">{{L.noProducts}}</view>
+    <view class="empty-hint">{{L.noProductsHint}}</view>
   </view>
 
   <!-- Loading More -->
   <view class="load-more" wx:if="{{loading}}">
-    <view class="loading-text">Loading...</view>
+    <view class="loading-text">{{L.loading}}</view>
   </view>
   <view class="load-more" wx:if="{{!loading && !hasMore && products.length > 0}}">
-    <view class="loading-text text-muted">All products loaded</view>
+    <view class="loading-text text-muted">{{L.allLoaded}}</view>
   </view>
 
   <!-- Bottom Contact Bar -->
   <view class="contact-bar" wx:if="{{storeInfo && hasContact}}">
     <view class="contact-btn wechat" wx:if="{{storeInfo.contactWeChat}}" bindtap="contactWeChat">
-      <text>WeChat</text>
+      <text>{{L.wechat}}</text>
     </view>
     <view class="contact-btn email" wx:if="{{storeInfo.contactEmail}}" bindtap="contactEmail">
-      <text>Email</text>
+      <text>{{L.email}}</text>
     </view>
     <view class="contact-btn phone" wx:if="{{storeInfo.contactPhone}}" bindtap="contactPhone">
-      <text>Phone</text>
+      <text>{{L.phone}}</text>
     </view>
   </view>
 

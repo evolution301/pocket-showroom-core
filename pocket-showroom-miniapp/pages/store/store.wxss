@@ -1,4 +1,5 @@
 /* pages/store/store.wxss */
+@import "../../styles/theme-zh.wxss";
 
 .store-page {
   padding-bottom: 120rpx; /* 为底部联系栏留空间 */
