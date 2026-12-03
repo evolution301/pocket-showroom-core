@@ -742,6 +742,15 @@ if (!function_exists('wp_remote_get')) {
         return new WP_Error('http_disabled', 'wp_remote_get stub handler not configured');
     }
 }
+if (!function_exists('wp_remote_head')) {
+    function wp_remote_head($url, $args = []) {
+        global $_ps_test_remote_head_handler;
+        if (is_callable($_ps_test_remote_head_handler ?? null)) {
+            return call_user_func($_ps_test_remote_head_handler, $url, $args);
+        }
+        return ['response' => ['code' => 200], 'body' => ''];
+    }
+}
 if (!function_exists('wp_remote_retrieve_response_code')) {
     function wp_remote_retrieve_response_code($response) {
         if (is_wp_error($response) || !is_array($response)) {

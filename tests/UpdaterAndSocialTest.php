@@ -36,7 +36,8 @@ class UpdaterAndSocialTest extends TestCase
         global $_wp_options, $_wp_transients, $_wp_site_transients, $_wp_filters,
                $_ps_test_posts, $_ps_test_post_meta, $_ps_test_thumbnails,
                $_ps_test_attachment_urls, $_ps_test_remote_get_handler,
-               $_ps_test_query_state, $_ps_test_bloginfo, $wp_filesystem, $post;
+               $_ps_test_remote_head_handler, $_ps_test_query_state, $_ps_test_bloginfo,
+               $wp_filesystem, $post;
 
         $_wp_options = [];
         $_wp_transients = [];
@@ -47,10 +48,12 @@ class UpdaterAndSocialTest extends TestCase
         $_ps_test_thumbnails = [];
         $_ps_test_attachment_urls = [];
         $_ps_test_remote_get_handler = null;
+        $_ps_test_remote_head_handler = null;
         $_ps_test_query_state = [];
         $_ps_test_bloginfo = [];
         $wp_filesystem = null;
         $post = null;
+        unset($_GET['force-check']);
 
         // 重置更新器进程内静态缓存
         $cache_prop = new ReflectionProperty(PocketShowroom_Core_Updater::class, 'runtime_cache');
@@ -146,9 +149,9 @@ class UpdaterAndSocialTest extends TestCase
     {
         global $_ps_test_remote_get_handler, $_wp_site_transients;
 
-        $http_calls = 0;
-        $_ps_test_remote_get_handler = function () use (&$http_calls) {
-            $http_calls++;
+        $requested_urls = [];
+        $_ps_test_remote_get_handler = function (string $url) use (&$requested_urls) {
+            $requested_urls[] = $url;
             return new WP_Error('http_request_failed', 'simulated GitHub timeout');
         };
 
@@ -156,16 +159,18 @@ class UpdaterAndSocialTest extends TestCase
         $get_remote = new ReflectionMethod(PocketShowroom_Core_Updater::class, 'get_remote_info');
         $get_remote->setAccessible(true);
 
-        // 1. 首次调用触发 HTTP 请求失败并写入负缓存 ['error' => true]
+        // 1. 首次调用依次尝试 API 通道与免限流 Web 通道，全部失败后写入负缓存 ['error' => true]
         $this->assertFalse($get_remote->invoke($updater));
-        $this->assertSame(1, $http_calls);
+        $this->assertCount(2, $requested_urls);
+        $this->assertStringContainsString('api.github.com/repos/evolution301/pocket-showroom-core/releases/latest', $requested_urls[0]);
+        $this->assertStringContainsString('github.com/evolution301/pocket-showroom-core/releases/latest', $requested_urls[1]);
 
         $cache_key = 'ps_github_updater_' . md5('evolution301/pocket-showroom-core');
         $this->assertSame(['error' => true], $_wp_site_transients[$cache_key] ?? null);
 
         // 2. 同进程第二次调用命中静态缓存，不再发起网络请求
         $this->assertFalse($get_remote->invoke($updater));
-        $this->assertSame(1, $http_calls);
+        $this->assertCount(2, $requested_urls);
 
         // 3. 清空进程内静态缓存模拟新请求，应命中 15 分钟站点级负缓存而不发起网络请求
         $cache_prop = new ReflectionProperty(PocketShowroom_Core_Updater::class, 'runtime_cache');
@@ -173,7 +178,95 @@ class UpdaterAndSocialTest extends TestCase
         $cache_prop->setValue(null, []);
 
         $this->assertFalse($get_remote->invoke($updater));
-        $this->assertSame(1, $http_calls);
+        $this->assertCount(2, $requested_urls);
+    }
+
+    public function test_rate_limited_api_falls_back_to_github_web_channel_and_prompts_update(): void
+    {
+        global $_ps_test_remote_get_handler, $_ps_test_remote_head_handler;
+
+        $_ps_test_remote_get_handler = function (string $url) {
+            if (strpos($url, 'api.github.com') !== false) {
+                return ['response' => ['code' => 403], 'body' => '{"message":"API rate limit exceeded"}'];
+            }
+            return [
+                'response' => ['code' => 200],
+                'body' => json_encode(['id' => 999, 'tag_name' => 'v9.9.0']),
+            ];
+        };
+        $_ps_test_remote_head_handler = function (string $url) {
+            return ['response' => ['code' => 302], 'body' => ''];
+        };
+
+        $updater = $this->makeUpdater();
+        $transient = (object) ['response' => [], 'no_update' => []];
+        $updated = $updater->check_for_update($transient);
+
+        $plugin_key = 'pocket-showroom-core/pocket-showroom-core.php';
+        $this->assertArrayHasKey($plugin_key, $updated->response);
+        $this->assertSame('9.9.0', $updated->response[$plugin_key]->new_version);
+        $this->assertSame(
+            'https://github.com/evolution301/pocket-showroom-core/releases/download/v9.9.0/pocket-showroom-core.zip',
+            $updated->response[$plugin_key]->package
+        );
+
+        $status = $updater->get_update_status(false);
+        $this->assertTrue($status['reachable']);
+        $this->assertTrue($status['has_update']);
+        $this->assertSame('github_web', $status['source']);
+        $this->assertSame('9.9.0', $status['remote_version']);
+    }
+
+    public function test_filter_update_plugins_uri_and_force_check_cache_clear(): void
+    {
+        global $_ps_test_remote_get_handler, $_wp_site_transients, $_wp_options;
+
+        $api_calls = 0;
+        $captured_auth = '';
+        $_wp_options['ps_github_token'] = 'ghp_test_token_123';
+        $_ps_test_remote_get_handler = function (string $url, array $args) use (&$api_calls, &$captured_auth) {
+            $api_calls++;
+            $captured_auth = (string) ($args['headers']['Authorization'] ?? '');
+            $tag = ($api_calls === 1) ? ('v' . PS_CORE_VERSION) : 'v9.9.1';
+            return [
+                'response' => ['code' => 200],
+                'body' => json_encode([
+                    'tag_name' => $tag,
+                    'html_url' => 'https://github.com/evolution301/pocket-showroom-core/releases/tag/' . $tag,
+                    'published_at' => '2026-12-04T00:00:00Z',
+                    'body' => 'Release notes for ' . $tag,
+                    'assets' => [[
+                        'name' => 'pocket-showroom-core.zip',
+                        'browser_download_url' => 'https://github.com/evolution301/pocket-showroom-core/releases/download/' . $tag . '/pocket-showroom-core.zip',
+                    ]],
+                ]),
+            ];
+        };
+
+        $updater = $this->makeUpdater();
+        $plugin_key = 'pocket-showroom-core/pocket-showroom-core.php';
+
+        // 1. 首次拉取等于当前版本 -> Update URI 钩子返回 false，并携带后台配置的 GitHub Token
+        $first = $updater->filter_update_plugins_uri(false, [], $plugin_key, []);
+        $this->assertFalse($first);
+        $this->assertSame('Bearer ghp_test_token_123', $captured_auth);
+        $this->assertSame(1, $api_calls);
+
+        // 2. 模拟管理员点击 WordPress 原生“重新检查” (?force-check=1) 清空缓存
+        $_GET['force-check'] = '1';
+        $updater->maybe_clear_cache_on_force_check();
+        $cache_key = 'ps_github_updater_' . md5('evolution301/pocket-showroom-core');
+        $this->assertArrayNotHasKey($cache_key, $_wp_site_transients);
+
+        // 3. 再次触发 Update URI 钩子立刻拉到新版 v9.9.1
+        $second = $updater->filter_update_plugins_uri(false, [], $plugin_key, []);
+        $this->assertIsArray($second);
+        $this->assertSame('9.9.1', $second['version']);
+        $this->assertSame(
+            'https://github.com/evolution301/pocket-showroom-core/releases/download/v9.9.1/pocket-showroom-core.zip',
+            $second['package']
+        );
+        $this->assertSame(2, $api_calls);
     }
 
     // ── PS_Social_Share ───────────────────────────────────────────────────

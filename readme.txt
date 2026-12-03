@@ -4,7 +4,7 @@ Tags: b2b, catalog, product showroom, csv import, gallery, furniture, wholesale
 Requires at least: 5.0
 Tested up to: 6.7
 Requires PHP: 7.4
-Stable tag: 3.8.0
+Stable tag: 3.8.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -53,6 +53,11 @@ Simply add the shortcode `[pocket_showroom]` to any page or post, or `[ps_collec
 4. CSV import interface
 
 == Changelog ==
+
+= 3.8.1 =
+* Enhancement: Added `Update URI`, `Requires at least`, and `Requires PHP` plugin headers plus native WordPress 5.8+ `update_plugins_github.com` hook for rock-solid GitHub release detection without WordPress.org slug conflicts.
+* Enhancement: Added automatic rate-limit-free GitHub web fallback (`github.com/.../releases/latest` JSON) when shared hosting hits `api.github.com` 403/429 rate limits, shortened default update check TTL to 1 hour, and synced cache invalidation with WordPress's native "Check Again" (`force-check=1`) and `delete_site_transient_update_plugins`.
+* Enhancement: Added live GitHub Release status card, one-click "Check GitHub for Updates Now" trigger, and optional `ps_github_token` field under Troubleshooting settings.
 
 = 3.8.0 =
 * Fix (critical): Replaced broken GitHub updater `after_install()` folder deletion with `upgrader_source_selection` folder normalization, preventing accidental plugin self-deletion on update; enforced HTTPS-only package URLs and negative caching.

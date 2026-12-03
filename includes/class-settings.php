@@ -201,6 +201,12 @@ class PS_Settings
             'sanitize_callback' => [__CLASS__, 'sanitize_archive_redirect_url'],
             'default' => '/pocket-showroom/',
         ]);
+        // v3.8.1: 可选 GitHub 访问令牌（公开仓库留空即可；私有仓库或高并发主机可按需填写）
+        register_setting('ps_settings_group', 'ps_github_token', [
+            'type' => 'string',
+            'sanitize_callback' => 'sanitize_text_field',
+            'default' => '',
+        ]);
     }
 
     /**
@@ -433,6 +439,7 @@ class PS_Settings
         $whatsapp_greeting = (string) get_option('ps_whatsapp_greeting', $defaults['whatsapp_greeting']);
         $cta_note = (string) get_option('ps_cta_note', $defaults['cta_note']);
         $archive_redirect_url = (string) get_option('ps_archive_redirect_url', $defaults['archive_redirect_url']);
+        $github_token = (string) get_option('ps_github_token', '');
 
         $banner_image_url = '';
         if ($banner_image_id) {

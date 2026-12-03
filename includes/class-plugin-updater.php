@@ -49,10 +49,10 @@ if (!class_exists('PocketShowroom_Core_Updater')) {
         private $cache_key;
 
         /**
-         * Cache expiration in seconds (12 hours)
+         * Cache expiration in seconds (1 hour, filterable via ps_updater_cache_ttl)
          * @var int
          */
-        private $cache_expiration = 43200;
+        private $cache_expiration = 3600;
 
         /**
          * 失败结果的负缓存时间（15 分钟），防止 GitHub 不可达或限流时反复阻塞后台请求
@@ -81,12 +81,17 @@ if (!class_exists('PocketShowroom_Core_Updater')) {
             $this->current_version = PS_CORE_VERSION;
             $this->cache_key = 'ps_github_updater_' . md5($this->github_user . '/' . $this->github_repo);
 
-            // Hook into WordPress update system
+            // Hook into WordPress update system (WP 5.0–6.7+ 经典瞬态钩子 + WP 5.8+ Update URI 原生钩子)
             add_filter('site_transient_update_plugins', [$this, 'check_for_update']);
             add_filter('pre_set_site_transient_update_plugins', [$this, 'check_for_update']);
+            add_filter('update_plugins_github.com', [$this, 'filter_update_plugins_uri'], 10, 4);
             add_filter('plugins_api', [$this, 'plugin_popup'], 10, 3);
             add_filter('upgrader_source_selection', [$this, 'fix_source_directory'], 10, 4);
             add_filter('upgrader_post_install', [$this, 'after_install'], 10, 3);
+
+            // 与 WordPress 原生“重新检查（Check Again）”和瞬态清空联动，避免 1 小时缓存遮挡刚发布的新版
+            add_action('delete_site_transient_update_plugins', [$this, 'clear_update_cache']);
+            add_action('admin_init', [$this, 'maybe_clear_cache_on_force_check'], 5);
 
             // Add "Check for updates" link and notices
             add_action('admin_init', [$this, 'manual_check_trigger']);
@@ -137,7 +142,27 @@ if (!class_exists('PocketShowroom_Core_Updater')) {
         }
 
         /**
-         * 处理后台手动检查更新请求，强制清空缓存后安全重定向回插件页。
+         * 清空进程内与站点级 GitHub 更新缓存（供手动检查、WordPress 原生“重新检查”或瞬态失效钩子调用）。
+         */
+        public function clear_update_cache(): void
+        {
+            unset(self::$runtime_cache[$this->cache_key]);
+            delete_site_transient($this->cache_key);
+        }
+
+        /**
+         * 当管理员在“仪表盘 -> 更新”点击 WordPress 原生“重新检查”（?force-check=1）时，
+         * 同步清空本插件 GitHub 缓存，确保刚推到 GitHub 的新版本能第一时间被检测到。
+         */
+        public function maybe_clear_cache_on_force_check(): void
+        {
+            if (!empty($_GET['force-check']) && current_user_can('update_plugins')) {
+                $this->clear_update_cache();
+            }
+        }
+
+        /**
+         * 处理后台手动检查更新请求，强制清空缓存、触发 WordPress 刷新更新队列后安全重定向回插件页。
          */
         public function manual_check_trigger()
         {
@@ -148,8 +173,7 @@ if (!class_exists('PocketShowroom_Core_Updater')) {
             check_admin_referer('ps_check_update');
 
             // 清空进程内缓存与站点级 transient 强制刷新
-            unset(self::$runtime_cache[$this->cache_key]);
-            delete_site_transient($this->cache_key);
+            $this->clear_update_cache();
             delete_site_transient('update_plugins');
 
             $remote = $this->get_remote_info();
@@ -159,12 +183,98 @@ if (!class_exists('PocketShowroom_Core_Updater')) {
                 exit;
             }
 
+            // 立刻重建 WordPress 插件更新瞬态，保证重定向到 plugins.php 后马上展示黄色更新提示条
+            if (function_exists('wp_clean_plugins_cache')) {
+                wp_clean_plugins_cache(true);
+            }
+            if (function_exists('wp_update_plugins')) {
+                wp_update_plugins();
+            }
+
             if (version_compare($this->current_version, $remote->version, '<')) {
                 wp_safe_redirect(add_query_arg('ps_update_available', '1', admin_url('plugins.php')));
             } else {
                 wp_safe_redirect(add_query_arg('ps_update_none', '1', admin_url('plugins.php')));
             }
             exit;
+        }
+
+        /**
+         * WordPress 5.8+ Update URI 原生过滤钩子（update_plugins_github.com）。
+         * 当插件头声明了 Update URI: https://github.com/evolution301/pocket-showroom-core 时，
+         * WordPress 核心会直接通过此钩子询问本插件最新版本，彻底避免与 WordPress.org 同名冲突。
+         *
+         * @param array|false $update      现有更新响应（默认 false）。
+         * @param array       $plugin_data 当前插件头部元数据。
+         * @param string      $plugin_file 插件相对路径。
+         * @param string[]    $locales     可用语言列表。
+         * @return array|false 规范化更新数组或原值。
+         */
+        public function filter_update_plugins_uri($update, $plugin_data, $plugin_file, $locales = [])
+        {
+            if ($plugin_file !== $this->plugin_basename) {
+                return $update;
+            }
+
+            $remote_info = $this->get_remote_info();
+            if (!$remote_info || empty($remote_info->version)) {
+                return $update;
+            }
+
+            $slug = dirname($this->plugin_basename);
+
+            if (version_compare($this->current_version, $remote_info->version, '<')) {
+                return [
+                    'id' => $this->plugin_basename,
+                    'slug' => $slug,
+                    'version' => $remote_info->version,
+                    'url' => $remote_info->url,
+                    'package' => $remote_info->download_url,
+                    'tested' => $remote_info->tested ?? '6.7',
+                    'requires_php' => $remote_info->requires_php ?? '7.4',
+                ];
+            }
+
+            return false;
+        }
+
+        /**
+         * 返回当前版本与 GitHub 最新版本的实时对照状态，供后台 Troubleshooting 页面可视化诊断。
+         *
+         * @param bool $force_refresh 是否跳过缓存实时请求 GitHub。
+         * @return array<string, mixed>
+         */
+        public function get_update_status(bool $force_refresh = false): array
+        {
+            if ($force_refresh) {
+                $this->clear_update_cache();
+            }
+
+            $remote = $this->get_remote_info();
+
+            if (!$remote) {
+                return [
+                    'current_version' => $this->current_version,
+                    'remote_version' => '',
+                    'has_update' => false,
+                    'reachable' => false,
+                    'source' => 'none',
+                    'download_url' => '',
+                    'release_url' => "https://github.com/{$this->github_user}/{$this->github_repo}/releases",
+                    'last_updated' => '',
+                ];
+            }
+
+            return [
+                'current_version' => $this->current_version,
+                'remote_version' => (string) $remote->version,
+                'has_update' => version_compare($this->current_version, (string) $remote->version, '<'),
+                'reachable' => true,
+                'source' => isset($remote->source) ? (string) $remote->source : 'github_api',
+                'download_url' => (string) $remote->download_url,
+                'release_url' => (string) $remote->url,
+                'last_updated' => isset($remote->last_updated) ? (string) $remote->last_updated : '',
+            ];
         }
 
         /**
@@ -230,7 +340,20 @@ if (!class_exists('PocketShowroom_Core_Updater')) {
         }
 
         /**
-         * 从 GitHub Releases 获取最新版本信息（带进程内静态缓存与 15 分钟失败负缓存）。
+         * 获取可选 GitHub 访问令牌（优先读取 wp-config.php 中的 PS_GITHUB_TOKEN 常量，其次读取后台设置 ps_github_token）。
+         *
+         * @return string
+         */
+        private function get_github_token(): string
+        {
+            if (defined('PS_GITHUB_TOKEN') && is_string(PS_GITHUB_TOKEN) && trim(PS_GITHUB_TOKEN) !== '') {
+                return trim(PS_GITHUB_TOKEN);
+            }
+            return trim((string) get_option('ps_github_token', ''));
+        }
+
+        /**
+         * 从 GitHub Releases 获取最新版本信息（带进程内静态缓存、API→Web 免限流双通道降级与 15 分钟失败负缓存）。
          *
          * @return object|false Version info object or false on failure
          */
@@ -254,21 +377,52 @@ if (!class_exists('PocketShowroom_Core_Updater')) {
                 }
             }
 
-            // Fetch latest release from GitHub API
+            // 3. 主通道：GitHub REST Releases API（含完整变更日志与资产列表）
+            $info = $this->fetch_remote_info_via_api();
+
+            // 4. 备用通道：免 API 限流 Web JSON 通道（当共享主机遇到 api.github.com 403/429 限流或波动时自动接管）
+            if (!$info) {
+                $info = $this->fetch_remote_info_via_web();
+            }
+
+            if (!$info) {
+                set_site_transient($this->cache_key, ['error' => true], $this->negative_cache_expiration);
+                self::$runtime_cache[$this->cache_key] = false;
+                return false;
+            }
+
+            $ttl = (int) apply_filters('ps_updater_cache_ttl', $this->cache_expiration);
+            if ($ttl < 60) {
+                $ttl = 60;
+            }
+
+            set_site_transient($this->cache_key, $info, $ttl);
+            self::$runtime_cache[$this->cache_key] = $info;
+
+            return $info;
+        }
+
+        /**
+         * 主通道：通过 GitHub REST API 拉取最新 Release 元数据与安装包地址。
+         *
+         * @return object|false
+         */
+        private function fetch_remote_info_via_api()
+        {
             $headers = [
                 'Accept' => 'application/vnd.github.v3+json',
                 'User-Agent' => 'WordPress/' . get_bloginfo('version') . '; ' . home_url(),
             ];
 
-            if (defined('PS_GITHUB_TOKEN') && PS_GITHUB_TOKEN) {
-                $headers['Authorization'] = 'Bearer ' . PS_GITHUB_TOKEN;
+            $token = $this->get_github_token();
+            if ($token !== '') {
+                $headers['Authorization'] = 'Bearer ' . $token;
             }
 
             $response = wp_remote_get(
                 "https://api.github.com/repos/{$this->github_user}/{$this->github_repo}/releases/latest",
                 [
                     'timeout' => 10,
-                    // Security: Enable SSL verification (can be disabled via filter for development)
                     'sslverify' => apply_filters('ps_updater_sslverify', true),
                     'headers' => $headers,
                 ]
@@ -278,9 +432,7 @@ if (!class_exists('PocketShowroom_Core_Updater')) {
                 $err_detail = is_wp_error($response)
                     ? $response->get_error_message()
                     : ('HTTP ' . wp_remote_retrieve_response_code($response));
-                error_log('Pocket Showroom Updater: GitHub API request failed (' . $err_detail . ').');
-                set_site_transient($this->cache_key, ['error' => true], $this->negative_cache_expiration);
-                self::$runtime_cache[$this->cache_key] = false;
+                error_log('Pocket Showroom Updater: GitHub API request failed (' . $err_detail . '), trying web fallback.');
                 return false;
             }
 
@@ -288,15 +440,16 @@ if (!class_exists('PocketShowroom_Core_Updater')) {
 
             if (!$release || !isset($release->tag_name)) {
                 error_log('Pocket Showroom Updater: Invalid JSON payload from GitHub Releases API.');
-                set_site_transient($this->cache_key, ['error' => true], $this->negative_cache_expiration);
-                self::$runtime_cache[$this->cache_key] = false;
                 return false;
             }
 
-            // Parse version from tag (remove 'v' prefix if present)
-            $version = ltrim((string) $release->tag_name, 'v');
+            $tag_name = trim((string) $release->tag_name);
+            $version = ltrim($tag_name, 'vV');
+            if ($version === '') {
+                return false;
+            }
 
-            // Find the zip asset or use source code zip
+            // 优先使用 Release 附件中的白名单构建 ZIP（pocket-showroom-core.zip）
             $download_url = '';
             if (!empty($release->assets) && is_array($release->assets)) {
                 foreach ($release->assets as $asset) {
@@ -311,34 +464,111 @@ if (!class_exists('PocketShowroom_Core_Updater')) {
                 }
             }
 
-            // Fallback to source code zip
-            if (empty($download_url)) {
-                $download_url = "https://github.com/{$this->github_user}/{$this->github_repo}/archive/refs/tags/{$release->tag_name}.zip";
+            if ($download_url === '') {
+                $download_url = "https://github.com/{$this->github_user}/{$this->github_repo}/archive/refs/tags/" . rawurlencode($tag_name) . '.zip';
             }
 
-            // Security (v3.6.8+): supply-chain guard — 仅允许 HTTPS 且来自官方 GitHub 域名
             if (!$this->is_allowed_package_host($download_url)) {
                 error_log('Pocket Showroom Updater: Blocked untrusted update package URL: ' . $download_url);
-                set_site_transient($this->cache_key, ['error' => true], $this->negative_cache_expiration);
-                self::$runtime_cache[$this->cache_key] = false;
                 return false;
             }
 
-            $info = (object) [
+            return (object) [
                 'version' => $version,
-                'url' => isset($release->html_url) ? (string) $release->html_url : "https://github.com/{$this->github_user}/{$this->github_repo}",
+                'url' => isset($release->html_url) ? (string) $release->html_url : "https://github.com/{$this->github_user}/{$this->github_repo}/releases/tag/" . rawurlencode($tag_name),
                 'download_url' => $download_url,
                 'requires_php' => '7.4',
                 'tested' => '6.7',
                 'last_updated' => isset($release->published_at) ? (string) $release->published_at : '',
                 'changelog' => isset($release->body) ? (string) $release->body : '',
+                'source' => 'github_api',
             ];
+        }
 
-            // Cache the result
-            set_site_transient($this->cache_key, $info, $this->cache_expiration);
-            self::$runtime_cache[$this->cache_key] = $info;
+        /**
+         * 免 API 限流备用通道：直接请求 github.com/{user}/{repo}/releases/latest (Accept: application/json)，
+         * 绕开共享主机 IP 常见的 api.github.com 60次/小时 403 限流。
+         *
+         * @return object|false
+         */
+        private function fetch_remote_info_via_web()
+        {
+            $web_url = "https://github.com/{$this->github_user}/{$this->github_repo}/releases/latest";
+            $sslverify = apply_filters('ps_updater_sslverify', true);
+            $user_agent = 'WordPress/' . get_bloginfo('version') . '; ' . home_url();
 
-            return $info;
+            $response = wp_remote_get(
+                $web_url,
+                [
+                    'timeout' => 10,
+                    'sslverify' => $sslverify,
+                    'headers' => [
+                        'Accept' => 'application/json',
+                        'User-Agent' => $user_agent,
+                    ],
+                ]
+            );
+
+            if (is_wp_error($response) || wp_remote_retrieve_response_code($response) !== 200) {
+                $err_detail = is_wp_error($response)
+                    ? $response->get_error_message()
+                    : ('HTTP ' . wp_remote_retrieve_response_code($response));
+                error_log('Pocket Showroom Updater: GitHub web fallback also failed (' . $err_detail . ').');
+                return false;
+            }
+
+            $body = (string) wp_remote_retrieve_body($response);
+            $payload = json_decode($body);
+            $tag_name = '';
+
+            if (is_object($payload) && !empty($payload->tag_name)) {
+                $tag_name = trim((string) $payload->tag_name);
+            } elseif (preg_match('#/releases/tag/([vV]?[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:-[A-Za-z0-9._-]+)?)#', $body, $m)) {
+                $tag_name = trim($m[1]);
+            }
+
+            $version = ltrim($tag_name, 'vV');
+            if ($tag_name === '' || $version === '') {
+                error_log('Pocket Showroom Updater: Could not parse tag_name from GitHub web fallback.');
+                return false;
+            }
+
+            // 优先探测 Release 附件包 pocket-showroom-core.zip（HEAD 请求确认存在），否则回退标签源码包
+            $asset_url = "https://github.com/{$this->github_user}/{$this->github_repo}/releases/download/" . rawurlencode($tag_name) . '/pocket-showroom-core.zip';
+            $download_url = "https://github.com/{$this->github_user}/{$this->github_repo}/archive/refs/tags/" . rawurlencode($tag_name) . '.zip';
+
+            if (function_exists('wp_remote_head')) {
+                $head = wp_remote_head($asset_url, [
+                    'timeout' => 8,
+                    'redirection' => 0,
+                    'sslverify' => $sslverify,
+                    'headers' => ['User-Agent' => $user_agent],
+                ]);
+                $head_code = is_wp_error($head) ? 0 : (int) wp_remote_retrieve_response_code($head);
+                if (in_array($head_code, [200, 301, 302, 303, 307, 308], true)) {
+                    $download_url = $asset_url;
+                }
+            } else {
+                $download_url = $asset_url;
+            }
+
+            if (!$this->is_allowed_package_host($download_url)) {
+                error_log('Pocket Showroom Updater: Blocked untrusted fallback package URL: ' . $download_url);
+                return false;
+            }
+
+            $release_url = "https://github.com/{$this->github_user}/{$this->github_repo}/releases/tag/" . rawurlencode($tag_name);
+
+            return (object) [
+                'version' => $version,
+                'url' => $release_url,
+                'download_url' => $download_url,
+                'requires_php' => '7.4',
+                'tested' => '6.7',
+                'last_updated' => '',
+                'changelog' => 'Release ' . $tag_name . ' — view full release notes at ' . $release_url,
+                'source' => 'github_web',
+            ];
         }
 
         /**

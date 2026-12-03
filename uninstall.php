@@ -72,6 +72,7 @@ $ps_options = [
     'ps_api_allowed_origins',
     'ps_api_key',
     'ps_api_require_key',
+    'ps_github_token',
     'ps_active_modules',
     'ps_private_password',
 ];

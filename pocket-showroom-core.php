@@ -2,8 +2,11 @@
 /**
  * Plugin Name: Pocket Showroom Core
  * Description: A modern B2B product catalog with CSV import, multi-image gallery, and interactive frontend.
- * Version:     3.8.0
+ * Version:     3.8.1
+ * Requires at least: 5.0
+ * Requires PHP: 7.4
  * Author:      JOHN
+ * Update URI:  https://github.com/evolution301/pocket-showroom-core
  * Text Domain: pocket-showroom
  * Domain Path: /languages
  */
@@ -15,7 +18,7 @@ if (!defined('ABSPATH')) {
 }
 
 // ─── Constants ────────────────────────────────────────────────────────────────
-define('PS_CORE_VERSION', '3.8.0');
+define('PS_CORE_VERSION', '3.8.1');
 define('PS_CORE_PATH', plugin_dir_path(__FILE__));
 define('PS_CORE_URL', plugin_dir_url(__FILE__));
 
@@ -128,14 +131,18 @@ add_action('plugins_loaded', 'ps_core_init_plugin');
  * 在 plugins_loaded 时初始化 GitHub 自动更新检查器，
  * 以确保自动更新与计划任务链路也能注册更新钩子。
  */
+function ps_core_get_updater(): ?PocketShowroom_Core_Updater
+{
+    static $updater = null;
+    if ($updater === null && class_exists('PocketShowroom_Core_Updater')) {
+        $updater = new PocketShowroom_Core_Updater(PS_GITHUB_USER, PS_GITHUB_REPO, __FILE__);
+    }
+    return $updater;
+}
+
 function ps_core_init_updater(): void
 {
-    if (class_exists('PocketShowroom_Core_Updater')) {
-        static $updater = null;
-        if ($updater === null) {
-            $updater = new PocketShowroom_Core_Updater(PS_GITHUB_USER, PS_GITHUB_REPO, __FILE__);
-        }
-    }
+    ps_core_get_updater();
 }
 add_action('plugins_loaded', 'ps_core_init_updater', 20);
 

@@ -17,7 +17,10 @@ $whatsapp_url = isset($whatsapp_url) ? (string) $whatsapp_url : (string) get_opt
 $whatsapp_greeting = isset($whatsapp_greeting) ? (string) $whatsapp_greeting : (string) get_option('ps_whatsapp_greeting', (string) ($ps_defaults['whatsapp_greeting'] ?? 'Hi, I would like to inquire about:'));
 $cta_note = isset($cta_note) ? (string) $cta_note : (string) get_option('ps_cta_note', (string) ($ps_defaults['cta_note'] ?? ''));
 $archive_redirect_url = isset($archive_redirect_url) ? (string) $archive_redirect_url : (string) get_option('ps_archive_redirect_url', (string) ($ps_defaults['archive_redirect_url'] ?? '/pocket-showroom/'));
+$github_token = isset($github_token) ? (string) $github_token : (string) get_option('ps_github_token', '');
 $ps_api_key_value = (string) get_option('ps_api_key', '');
+$ps_update_status = function_exists('ps_core_get_updater') && ps_core_get_updater() ? ps_core_get_updater()->get_update_status(false) : null;
+$ps_check_update_url = wp_nonce_url(admin_url('plugins.php?ps_check_update=1'), 'ps_check_update');
 ?>
 <div class="ps-settings-page wrap">
     <div class="ps-header">
@@ -169,6 +172,45 @@ $ps_api_key_value = (string) get_option('ps_api_key', '');
                             });
                         });
                     </script>
+                </div>
+
+                <div
+                    style="background:#fff; border:1px solid #ddd; padding:15px; border-radius:4px; margin-bottom:20px;">
+                    <p><strong>6. <?php _e('Plugin Auto-Updates (GitHub Releases):', 'pocket-showroom'); ?></strong></p>
+                    <p style="margin:6px 0;">
+                        <?php _e('Installed Version:', 'pocket-showroom'); ?>
+                        <code>v<?php echo esc_html(PS_CORE_VERSION); ?></code>
+                        <?php if (is_array($ps_update_status)): ?>
+                            &nbsp;|&nbsp;
+                            <?php _e('Latest on GitHub:', 'pocket-showroom'); ?>
+                            <?php if (!empty($ps_update_status['reachable'])): ?>
+                                <code>v<?php echo esc_html((string) $ps_update_status['remote_version']); ?></code>
+                                <?php if (!empty($ps_update_status['has_update'])): ?>
+                                    <span style="color:#d63638; font-weight:600; margin-left:6px;"><?php _e('Update Available!', 'pocket-showroom'); ?></span>
+                                <?php else: ?>
+                                    <span style="color:#00a32a; font-weight:600; margin-left:6px;"><?php _e('Up to date', 'pocket-showroom'); ?></span>
+                                <?php endif; ?>
+                            <?php else: ?>
+                                <span style="color:#d63638;"><?php _e('Unable to reach GitHub right now', 'pocket-showroom'); ?></span>
+                            <?php endif; ?>
+                        <?php endif; ?>
+                    </p>
+                    <p style="margin:10px 0;">
+                        <a href="<?php echo esc_url($ps_check_update_url); ?>" class="button">
+                            <?php _e('Check GitHub for Updates Now', 'pocket-showroom'); ?>
+                        </a>
+                        <a href="<?php echo esc_url(admin_url('plugins.php')); ?>" class="button" style="margin-left:6px;">
+                            <?php _e('Open Plugins Page', 'pocket-showroom'); ?>
+                        </a>
+                    </p>
+                    <p class="description" style="margin-bottom:10px;">
+                        <?php _e('Automatically checks GitHub every hour (with a rate-limit-free fallback channel) and syncs immediately when you click "Check Again" in Dashboard -> Updates.', 'pocket-showroom'); ?>
+                    </p>
+                    <label for="ps_github_token" style="display:block; font-weight:500; margin-bottom:4px;">
+                        <?php _e('Optional GitHub Token (only needed for private repositories or higher API limits):', 'pocket-showroom'); ?>
+                    </label>
+                    <input type="password" id="ps_github_token" name="ps_github_token" value="<?php echo esc_attr($github_token); ?>"
+                        autocomplete="new-password" placeholder="ghp_... (optional)" style="width:100%; max-width:420px;">
                 </div>
 
                 <div class="ps-banner-save-row">

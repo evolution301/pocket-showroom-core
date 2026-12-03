@@ -24,8 +24,8 @@
 
 ## 🛠️ 安装指引 (Installation)
 
-### 推荐方式：直接下载最新稳定包 (`v3.8.0`)
-1. 从 GitHub 下载最新发行包：[pocket-showroom-core.zip (v3.8.0)](https://github.com/evolution301/pocket-showroom-core/releases/latest/download/pocket-showroom-core.zip)
+### 推荐方式：直接下载最新稳定包 (`v3.8.1`)
+1. 从 GitHub 下载最新发行包：[pocket-showroom-core.zip (v3.8.1)](https://github.com/evolution301/pocket-showroom-core/releases/latest/download/pocket-showroom-core.zip)
 2. 在 WordPress 后台进入 **插件 -> 安装插件 -> 上传插件**，上传 ZIP 包并激活。
 3. 进入 **Pocket Showroom -> Settings** 配置主题色、横幅、水印、API 及展厅询盘链接。
 4. 在任意页面粘贴短代码 `[pocket_showroom]` 或 `[ps_collection category="slug"]` 即可上线展厅。
@@ -56,6 +56,11 @@ php -l pocket-showroom-core.php
 ---
 
 ## 📈 更新日志 (Changelog)
+
+### v3.8.1 (2026-12-04) - GitHub 自动更新双通道与原生推送提示强化
+- **🔄 双通道防限流更新检测**：优先调用 GitHub Releases API，在共享主机遇到 `api.github.com` 403/429 限流时自动降级到免限流 `github.com/.../releases/latest` JSON 通道，确保任意站点稳定收到新版更新提醒。
+- **⚡ 原生“重新检查”秒同步**：补全 `Update URI` 插件头与 `update_plugins_github.com` 钩子；默认缓存缩短至 1 小时，并与 WordPress「仪表盘 → 更新 → 重新检查」联动清缓存。
+- **🩺 后台可视化更新诊断**：在 Settings → Troubleshooting 展示当前版本与 GitHub 最新版实时状态，支持一键检查更新与可选 GitHub Token 配置。
 
 ### v3.8.0 (2026-12-03) - 商业级稳定性、安全与 PHP 8.4 全链路升级
 - **🔄 升级器防误删修复**：使用 `upgrader_source_selection` 在安装前规范 GitHub 解压目录名，根治 `after_install()` 误删插件目录风险；强化仅允许 HTTPS 官方 GitHub 下载源与失败负缓存。
