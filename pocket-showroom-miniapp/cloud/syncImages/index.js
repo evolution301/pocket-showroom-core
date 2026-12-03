@@ -12,6 +12,18 @@ exports.main = async (event) => {
     const db = cloud.database();
     const _ = db.command;
 
+    // Demo mode: return one active registered showroom (platform sample, not hardcoded)
+    if (event.demo) {
+        try {
+            const res = await db.collection('stores').where({ status: 1 }).limit(1).get();
+            if (res.data && res.data.length > 0) {
+                const s = res.data[0];
+                return { ok: true, store: { _id: s._id, storeName: s.storeName } };
+            }
+        } catch (e) { /* fall through */ }
+        return { ok: false };
+    }
+
     // Lightweight register mode: client already downloaded+uploaded, just write the mapping
     if (event.register) {
         const { url, fileID, size } = event.register;

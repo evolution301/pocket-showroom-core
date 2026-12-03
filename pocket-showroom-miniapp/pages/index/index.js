@@ -1,5 +1,6 @@
 // pages/index/index.js
 const app = getApp();
+const config = require('../../config');
 
 Page({
     data: {
@@ -59,6 +60,28 @@ Page({
     goToRegister: function () {
         wx.navigateTo({
             url: '/pages/register/register'
+        });
+    },
+
+    /**
+     * Browse a demo showroom (for reviewers / first-time visitors).
+     * Fetches one active registered showroom from the platform (any user's
+     * store can be the sample); falls back to the built-in demo store.
+     */
+    goToDemoStore: function () {
+        wx.showLoading({ title: 'Loading...', mask: true });
+        wx.cloud.callFunction({
+            name: 'syncImages',
+            data: { demo: true },
+            success: (res) => {
+                const sid = (res.result && res.result.ok && res.result.store)
+                    ? res.result.store._id : config.demoStoreId;
+                wx.navigateTo({ url: '/pages/store/store?storeId=' + sid });
+            },
+            fail: () => {
+                wx.navigateTo({ url: '/pages/store/store?storeId=' + config.demoStoreId });
+            },
+            complete: () => wx.hideLoading()
         });
     },
 

@@ -7,7 +7,12 @@ const config = {
     cloudEnv: 'cloud1-9g33q2g2f724e7c3', // TODO: Make this dynamic if needed
 
     // App Version (mini program release; WP plugin version tracked in pocket-showroom-core.php)
-    version: '3.5.0',
+    version: '3.5.4',
+
+    // Demo showroom fallback: only used when cloud demo lookup fails.
+    // Primary demo source is resolved live by syncImages cloud function ({demo:true}),
+    // which returns an active registered showroom on the platform (any user's store).
+    demoStoreId: '791e42c6698cbf3200068ea572b3a778',
 
     // API Configuration
     api: {

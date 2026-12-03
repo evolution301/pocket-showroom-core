@@ -15,10 +15,26 @@ const config = require('../config.js');
 const memoryCache = {};
 
 /**
+ * Extract the origin (scheme + host) from a website URL.
+ * Users often paste a full REST/ping URL such as:
+ *   https://site.com/wp-json/pocket-showroom/v1/ping
+ * Only the domain is needed — stripping any path prevents the
+ * cloud proxy from double-prefixing /wp-json/... and returning 404.
+ */
+function normalizeOrigin(url) {
+    if (!url) return '';
+    const m = String(url).trim().match(/^(https?:\/\/[^\/]+)/);
+    return m ? m[1] : String(url).trim();
+}
+
+/**
  * Request WordPress REST API via cloud function proxy
  * with Smart Caching 🚀
  */
 function request(baseUrl, endpoint, params = {}, options = {}) {
+    // Normalize baseUrl to scheme + host (strip any /wp-json/... path)
+    baseUrl = normalizeOrigin(baseUrl);
+
     // 1. Generate Cache Key
     const cacheKey = `${baseUrl}${endpoint}?${JSON.stringify(params)}`;
     const now = Date.now();

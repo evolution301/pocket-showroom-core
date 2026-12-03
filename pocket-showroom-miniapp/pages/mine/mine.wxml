@@ -49,6 +49,7 @@
       <view class="empty-text">You don't have a showroom yet</view>
       <view class="empty-hint">Connect your website to set up your showroom in 1 minute</view>
       <button class="btn btn-primary" style="margin-top: 30rpx;" bindtap="goToRegister">Register Now</button>
+      <button class="btn" style="margin-top: 20rpx; background: #fff; color: #1a1a2e; border: 2rpx solid #1a1a2e;" bindtap="goToDemoStore">Browse Demo Showroom</button>
     </view>
   </view>
 

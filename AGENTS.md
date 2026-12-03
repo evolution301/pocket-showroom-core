@@ -114,6 +114,8 @@ WeChat Mini Program that consumes the WordPress REST API via cloud function prox
 | CSV import | WP Admin → Pocket Showroom → Import (2-phase AJAX batch) |
 | REST API | `GET /wp-json/pocket-showroom/v1/products`, `/categories`, etc. |
 | Auto-update | Checks GitHub releases for `evolution301/pocket-showroom-core` |
+| Run tests | `vendor/bin/phpunit` (PHPUnit suite driven by WP function stubs in `tests/bootstrap.php`) |
+| Import diagnostics | Batch import log at `uploads/ps-imports/import.log` (per-row processing/error trail written by `PS_CSV_Importer`) |
 
 ### Mini Program
 

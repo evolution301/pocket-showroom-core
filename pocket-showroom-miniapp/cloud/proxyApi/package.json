@@ -1,6 +1,6 @@
 {
     "name": "proxyApi",
-    "version": "3.5.0",
+    "version": "3.5.4",
     "description": "Proxy requests to overseas WordPress REST API",
     "main": "index.js",
     "dependencies": {

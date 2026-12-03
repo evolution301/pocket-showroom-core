@@ -46,6 +46,23 @@ Page({
         });
     },
 
+    goToDemoStore: function () {
+        wx.showLoading({ title: 'Loading...', mask: true });
+        wx.cloud.callFunction({
+            name: 'syncImages',
+            data: { demo: true },
+            success: (res) => {
+                const sid = (res.result && res.result.ok && res.result.store)
+                    ? res.result.store._id : config.demoStoreId;
+                wx.navigateTo({ url: '/pages/store/store?storeId=' + sid });
+            },
+            fail: () => {
+                wx.navigateTo({ url: '/pages/store/store?storeId=' + config.demoStoreId });
+            },
+            complete: () => wx.hideLoading()
+        });
+    },
+
     onShareAppMessage: function (options) {
         let store = this.data.myStores[0];
         if (options && options.from === 'button' && options.target && options.target.dataset && options.target.dataset.id) {

@@ -44,6 +44,7 @@
     <view class="prompt-title">Create Your Online Showroom</view>
     <view class="prompt-desc">Connect your website and share your product catalog with clients</view>
     <button class="btn btn-primary btn-block" bindtap="goToRegister">Register Now</button>
+    <button class="btn btn-block demo-btn" bindtap="goToDemoStore">Browse Demo Showroom</button>
   </view>
 
   <!-- How It Works -->

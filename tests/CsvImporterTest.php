@@ -1,7 +1,18 @@
 <?php
 /**
  * Tests for PS_CSV_Importer — covers auto_map_headers, normalize_sku,
- * SKU / batch lock keys, and lock acquire / release lifecycle.
+ * SKU / batch lock keys, lock acquire / release lifecycle, and the AJAX
+ * batch handler main path (handle_batch_process): lock gating with timeout
+ * release, cursor-based resume, duplicate-SKU idempotency and per-row
+ * failure recovery.
+ *
+ * Stub boundaries (see tests/bootstrap.php):
+ * - wp_send_json_*() stubs throw PS_Json_Response to emulate wp_die().
+ * - get_posts / wp_insert_post / wp_update_post are driven through
+ *   $_ps_test_*_handler hooks; no real database is involved.
+ * - wp_upload_dir() points at sys_get_temp_dir() . '/ps-test-uploads'.
+ * - Image download paths (download_url / media_handle_sideload) are never
+ *   exercised because test CSVs carry no image URLs.
  *
  * @package PocketShowroom\Tests
  */
@@ -14,13 +25,45 @@ class CsvImporterTest extends TestCase
 {
     private PS_CSV_Importer $importer;
 
+    private string $import_dir;
+
     protected function setUp(): void
     {
-        global $_wp_options;
-        $_wp_options = [];
+        global $_wp_options, $_wp_transients;
+        $_wp_options    = [];
+        $_wp_transients = [];
+        $this->resetStubState();
+
+        $uploads          = wp_upload_dir();
+        $this->import_dir = $uploads['basedir'] . '/ps-imports';
+        if (!is_dir($this->import_dir)) {
+            mkdir($this->import_dir, 0755, true);
+        }
 
         $ref = new ReflectionClass(PS_CSV_Importer::class);
         $this->importer = $ref->newInstanceWithoutConstructor();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->resetStubState();
+        $this->cleanImportDir();
+        $_GET  = [];
+        $_POST = [];
+    }
+
+    private function resetStubState(): void
+    {
+        global $_ps_test_get_posts_handler, $_ps_test_insert_post_handler,
+               $_ps_test_update_post_handler, $_ps_test_inserted_posts,
+               $_ps_test_updated_posts, $_ps_test_next_post_id, $_ps_test_post_meta;
+        $_ps_test_get_posts_handler  = null;
+        $_ps_test_insert_post_handler = null;
+        $_ps_test_update_post_handler = null;
+        $_ps_test_inserted_posts     = [];
+        $_ps_test_updated_posts      = [];
+        $_ps_test_next_post_id       = 1000;
+        $_ps_test_post_meta          = [];
     }
 
     // ── auto_map_headers ──────────────────────────────────────────────────
@@ -222,6 +265,250 @@ class CsvImporterTest extends TestCase
         $b = PS_CSV_Importer::get_instance();
 
         $this->assertSame($a, $b);
+    }
+
+    // ── Batch handler: lock gating and timeout release ────────────────────
+
+    public function test_batch_returns_retry_when_lock_is_held(): void
+    {
+        global $_wp_options;
+        $filename = 'locked.csv';
+        $this->writeCsv($filename, $this->buildCsv(['SKU-1']));
+        $lock_key = $this->callPrivate('get_batch_lock_key', [$filename, 0]);
+
+        // Simulate another request holding the position lock right now.
+        $_wp_options[$lock_key] = (string) time();
+
+        $response = $this->runBatch($filename, 0);
+
+        $this->assertTrue($response->success);
+        $this->assertTrue($response->data['retry']);
+        $this->assertSame(0, $response->data['position']);
+        // No rows may be processed while the lock is held.
+        $this->assertSame(0, $response->data['total_stats']['created']);
+        $this->assertArrayHasKey($lock_key, $_wp_options);
+    }
+
+    public function test_batch_expired_lock_is_released_and_processing_continues(): void
+    {
+        global $_wp_options;
+        $filename = 'expired-lock.csv';
+        $this->writeCsv($filename, $this->buildCsv(['SKU-1', 'SKU-2']));
+        $lock_key = $this->callPrivate('get_batch_lock_key', [$filename, 0]);
+
+        // Stale lock from 200s ago, TTL is 120s → must be taken over.
+        $_wp_options[$lock_key] = (string) (time() - 200);
+
+        $response = $this->runBatch($filename, 0);
+
+        $this->assertTrue($response->success);
+        $this->assertArrayNotHasKey('retry', $response->data);
+        $this->assertSame(2, $response->data['total_stats']['created']);
+        $this->assertSame('done', $response->data['position']);
+        // Lock must be released after the batch finishes.
+        $this->assertArrayNotHasKey($lock_key, $_wp_options);
+    }
+
+    public function test_batch_releases_lock_when_file_open_fails(): void
+    {
+        global $_wp_options;
+        $filename = 'empty.csv';
+        // Zero-byte file passes file_exists() but fails to produce a header.
+        file_put_contents($this->import_dir . '/' . $filename, '');
+        $lock_key = $this->callPrivate('get_batch_lock_key', [$filename, 0]);
+
+        $response = $this->runBatch($filename, 0);
+        $this->assertFalse($response->success);
+
+        // finally{} must have released the lock even on the error path.
+        $this->assertArrayNotHasKey($lock_key, $_wp_options);
+    }
+
+    // ── Batch handler: cursor resume ──────────────────────────────────────
+
+    public function test_batch_cursor_advances_and_resumes_until_done(): void
+    {
+        $filename = 'resume.csv';
+        $skus = [];
+        for ($i = 1; $i <= 15; $i++) {
+            $skus[] = 'RS-' . $i;
+        }
+        $this->writeCsv($filename, $this->buildCsv($skus));
+
+        // First batch: header + 10 rows (batch_size = 10).
+        $first = $this->runBatch($filename, 0);
+        $this->assertTrue($first->success);
+        $this->assertIsInt($first->data['position']);
+        $this->assertGreaterThan(0, $first->data['position']);
+        $this->assertSame(10, $first->data['total_stats']['created']);
+
+        // Resume from the returned cursor: remaining 5 rows, then done.
+        $second = $this->runBatch($filename, $first->data['position']);
+        $this->assertTrue($second->success);
+        $this->assertSame('done', $second->data['position']);
+        $this->assertSame(100, $second->data['percentage']);
+        $this->assertSame(15, $second->data['total_stats']['created']);
+
+        // Completion must clean up the working file and the stats transient.
+        $this->assertFileDoesNotExist($this->import_dir . '/' . $filename);
+        $this->assertFalse(get_transient('ps_import_' . md5($filename)));
+    }
+
+    public function test_batch_replay_of_same_position_is_idempotent(): void
+    {
+        global $_ps_test_inserted_posts;
+        $filename = 'replay.csv';
+        $skus = [];
+        for ($i = 1; $i <= 25; $i++) {
+            $skus[] = 'RP-' . $i;
+        }
+        $this->writeCsv($filename, $this->buildCsv($skus));
+
+        // Batch 1 → cursor P1, batch 2 → cursor P2.
+        $first  = $this->runBatch($filename, 0);
+        $second = $this->runBatch($filename, $first->data['position']);
+        $this->assertSame(20, $second->data['total_stats']['created']);
+        $this->assertCount(20, $_ps_test_inserted_posts);
+
+        // An AJAX retry replaying position P1 must return the recorded result
+        // without re-processing rows (no double counting).
+        $replay = $this->runBatch($filename, $first->data['position']);
+        $this->assertTrue($replay->success);
+        $this->assertSame($second->data['position'], $replay->data['position']);
+        $this->assertSame(20, $replay->data['total_stats']['created']);
+        $this->assertCount(20, $_ps_test_inserted_posts);
+    }
+
+    // ── Batch handler: duplicate SKU idempotency ──────────────────────────
+
+    public function test_batch_duplicate_sku_updates_instead_of_duplicating(): void
+    {
+        global $_ps_test_get_posts_handler, $_ps_test_inserted_posts, $_ps_test_updated_posts;
+
+        $filename = 'dup-sku.csv';
+        // Two rows carrying the same SKU within one batch.
+        $this->writeCsv($filename, "Name,SKU,Price\nChair A,SKU-1,10\nChair A rev2,SKU-1,12\n");
+
+        // SKU-1 already exists as post 555.
+        $_ps_test_get_posts_handler = function (array $args): array {
+            $sku = $args['meta_query'][1]['value'] ?? ($args['meta_query'][2]['value'] ?? '');
+            return $sku === 'SKU-1' ? [555] : [];
+        };
+
+        $response = $this->runBatch($filename, 0);
+
+        $this->assertTrue($response->success);
+        $this->assertSame(0, $response->data['total_stats']['created']);
+        $this->assertSame(2, $response->data['total_stats']['updated']);
+        $this->assertSame(0, $response->data['total_stats']['errors']);
+        // No new product is created; both rows land on the existing post.
+        $this->assertCount(0, $_ps_test_inserted_posts);
+        $this->assertCount(2, $_ps_test_updated_posts);
+        $this->assertSame(555, $_ps_test_updated_posts[0]['ID']);
+        $this->assertSame(555, $_ps_test_updated_posts[1]['ID']);
+    }
+
+    // ── Batch handler: single-row failure recovery ────────────────────────
+
+    public function test_batch_recovers_from_failed_row_and_continues(): void
+    {
+        $filename = 'recover.csv';
+        // Row 2 has a title but no SKU → per-row 'error'; rows 1 and 3 are fine.
+        $csv = "Name,SKU,Price\nGood One,SKU-1,10\nNo Sku Row,,5\nGood Two,SKU-2,20\n";
+        $this->writeCsv($filename, $csv);
+
+        $response = $this->runBatch($filename, 0);
+
+        $this->assertTrue($response->success);
+        $this->assertSame(2, $response->data['total_stats']['created']);
+        $this->assertSame(1, $response->data['total_stats']['errors']);
+        $this->assertSame('done', $response->data['position']);
+
+        // The diagnostic log must record the failure without stopping the run.
+        $log = (string) file_get_contents($this->import_dir . '/import.log');
+        $this->assertStringContainsString('Missing SKU', $log);
+    }
+
+    public function test_batch_continues_after_insert_post_failure(): void
+    {
+        global $_ps_test_insert_post_handler, $_ps_test_inserted_posts;
+
+        $filename = 'insert-fail.csv';
+        $this->writeCsv($filename, $this->buildCsv(['SKU-1', 'BAD-SKU', 'SKU-3']));
+
+        // wp_insert_post fails only for the BAD-SKU row.
+        $_ps_test_insert_post_handler = function (array $postarr) {
+            if (strpos((string) $postarr['post_title'], 'BAD-SKU') !== false) {
+                return new WP_Error('db_error', 'simulated insert failure');
+            }
+            global $_ps_test_next_post_id;
+            return $_ps_test_next_post_id++;
+        };
+
+        $response = $this->runBatch($filename, 0);
+
+        $this->assertTrue($response->success);
+        $this->assertSame(2, $response->data['total_stats']['created']);
+        $this->assertSame(1, $response->data['total_stats']['errors']);
+        $this->assertSame('done', $response->data['position']);
+        // All three rows reached the write layer; one of them failed there.
+        $this->assertCount(3, $_ps_test_inserted_posts);
+    }
+
+    public function test_batch_reports_error_when_file_is_lost(): void
+    {
+        $response = $this->runBatch('missing.csv', 0);
+
+        $this->assertFalse($response->success);
+        $this->assertSame('File lost', $response->data['message']);
+    }
+
+    // ── Batch test helpers ────────────────────────────────────────────────
+
+    /**
+     * Invoke handle_batch_process() with the given $_POST state and return
+     * the captured JSON payload.
+     */
+    private function runBatch(string $filename, int $position): PS_Json_Response
+    {
+        $_POST['file']     = $filename;
+        $_POST['position'] = (string) $position;
+        $_POST['nonce']    = 'test';
+
+        try {
+            $this->importer->handle_batch_process();
+        } catch (PS_Json_Response $response) {
+            return $response;
+        }
+
+        $this->fail('handle_batch_process() did not emit a JSON response.');
+    }
+
+    /**
+     * Build a CSV string with standard headers and one product row per SKU.
+     */
+    private function buildCsv(array $skus): string
+    {
+        $csv = "Name,SKU,Price\n";
+        foreach ($skus as $sku) {
+            $csv .= sprintf("Product %s,%s,9.99\n", $sku, $sku);
+        }
+        return $csv;
+    }
+
+    private function writeCsv(string $filename, string $content): void
+    {
+        file_put_contents($this->import_dir . '/' . $filename, $content);
+    }
+
+    private function cleanImportDir(): void
+    {
+        if (!is_dir($this->import_dir)) {
+            return;
+        }
+        foreach ((array) glob($this->import_dir . '/*') as $file) {
+            @unlink($file);
+        }
     }
 
     // ── Helper ────────────────────────────────────────────────────────────
