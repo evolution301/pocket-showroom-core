@@ -16,6 +16,12 @@ class PS_CSV_Importer
 {
     private static $instance = null;
 
+    /**
+     * v3.6.7: import-in-progress flag, read by PS_Image_Watermarker
+     * so GD watermarking only applies to product images during an import.
+     */
+    public static bool $importing = false;
+
     public static function get_instance()
     {
         if (null === self::$instance) {
@@ -93,6 +99,13 @@ class PS_CSV_Importer
         $import_dir = $upload_dir['basedir'] . '/ps-imports';
         if (!file_exists($import_dir)) {
             wp_mkdir_p($import_dir);
+        }
+        // Security (v3.6.7): block direct HTTP access to import staging data (CSV/log/json)
+        if (!file_exists($import_dir . '/index.php')) {
+            @file_put_contents($import_dir . '/index.php', "<?php // Silence is golden.\n");
+        }
+        if (!file_exists($import_dir . '/.htaccess')) {
+            @file_put_contents($import_dir . '/.htaccess', "Require all denied\n<IfModule !mod_authz_core.c>\nOrder deny,allow\nDeny from all\n</IfModule>\n");
         }
 
         $filename = 'import-' . wp_generate_password(8, false) . '.csv';
@@ -391,10 +404,21 @@ class PS_CSV_Importer
     {
         @ini_set('auto_detect_line_endings', '1');
         check_ajax_referer('ps_batch_nonce', 'nonce');
-        
+
+        // Security (v3.6.7): capability check + strict filename validation (anti path traversal)
+        if (!current_user_can('manage_options')) {
+            wp_send_json_error(['message' => 'Permission denied.'], 403);
+        }
+
         $filename = sanitize_text_field($_POST['file'] ?? '');
         $position = (int)($_POST['position'] ?? 0);
         $batch_size = 10;
+
+        // v3.6.8 fix: wp_generate_password() emits mixed-case alphanumerics,
+        // so the v3.6.7 pattern ([a-z0-9] only, no /i) rejected ~99% of legit import files.
+        if (!preg_match('/^import-[a-zA-Z0-9]{1,32}\.csv$/', $filename)) {
+            wp_send_json_error(['message' => 'Invalid file reference.'], 400);
+        }
 
         $upload_dir = wp_upload_dir();
         $file_path = $upload_dir['basedir'] . '/ps-imports/' . $filename;
@@ -424,6 +448,8 @@ class PS_CSV_Importer
         }
 
         try {
+            self::$importing = true;
+
             // Prevent double processing if AJAX retries
             if (in_array($position, $total_stats['processed_positions'], true)) {
                 $file_size = max(1, (int) filesize($file_path));
@@ -513,6 +539,7 @@ class PS_CSV_Importer
                 'total_stats' => $total_stats
             ]);
         } finally {
+            self::$importing = false;
             $this->release_lock($batch_lock_key);
         }
     }
@@ -928,6 +955,10 @@ class PS_CSV_Importer
     public function handle_template_download()
     {
         check_admin_referer('ps_download_template');
+        // Security (v3.6.7): capability check
+        if (!current_user_can('manage_options')) {
+            wp_die(__('Permission denied.', 'pocket-showroom'));
+        }
         $file = PS_CORE_PATH . 'assets/sample-import.csv';
         if (!file_exists($file)) wp_die('Template not found');
 
@@ -939,7 +970,11 @@ class PS_CSV_Importer
 
     public function handle_cancel_import()
     {
-        // Simple cancellation check
+        // Security (v3.6.7): nonce + capability check (was a no-op open to any logged-in user)
+        check_ajax_referer('ps_batch_nonce', 'nonce');
+        if (!current_user_can('manage_options')) {
+            wp_send_json_error(['message' => 'Permission denied.'], 403);
+        }
         wp_send_json_success();
     }
 }

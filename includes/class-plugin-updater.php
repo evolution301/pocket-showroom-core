@@ -242,6 +242,13 @@ if (!class_exists('PocketShowroom_Core_Updater')) {
                 $download_url = "https://github.com/{$this->github_user}/{$this->github_repo}/archive/refs/tags/{$release->tag_name}.zip";
             }
 
+            // Security (v3.6.8): supply-chain guard — the update package must come
+            // from an official GitHub host. If the API response or a token-bearing
+            // proxy ever returns a foreign host, refuse instead of installing it.
+            if (!$this->is_allowed_package_host($download_url)) {
+                return false;
+            }
+
             $info = (object) [
                 'version' => $version,
                 'url' => $release->html_url,
@@ -256,6 +263,29 @@ if (!class_exists('PocketShowroom_Core_Updater')) {
             set_site_transient($this->cache_key, $info, $this->cache_expiration);
 
             return $info;
+        }
+
+        /**
+         * Security (v3.6.8): only allow update packages hosted on official GitHub domains.
+         *
+         * @param string $url Candidate package URL
+         * @return bool
+         */
+        private function is_allowed_package_host($url)
+        {
+            $host = strtolower((string) wp_parse_url($url, PHP_URL_HOST));
+            if ($host === '') {
+                return false;
+            }
+            $allowed = [
+                'github.com',
+                'api.github.com',
+                'codeload.github.com',
+                'objects.githubusercontent.com',
+                'github-releases.githubusercontent.com',
+                'release-assets.githubusercontent.com',
+            ];
+            return in_array($host, $allowed, true);
         }
 
         /**

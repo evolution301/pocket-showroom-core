@@ -218,7 +218,7 @@ class PS_REST_API
             ], 200);
         } catch (\Throwable $e) {
             error_log('[PS REST API] get_products fatal error: ' . $e->getMessage());
-            return new WP_REST_Response(['error' => 'Server error: ' . $e->getMessage()], 500);
+            return new WP_REST_Response(['error' => 'Internal server error'], 500);
         }
     }
 
@@ -238,7 +238,7 @@ class PS_REST_API
             return new WP_REST_Response($this->format_product_detail($post), 200);
         } catch (\Throwable $e) {
             error_log('[PS REST API] get_product fatal error: ' . $e->getMessage());
-            return new WP_REST_Response(['error' => 'Server error: ' . $e->getMessage()], 500);
+            return new WP_REST_Response(['error' => 'Internal server error'], 500);
         }
     }
 
@@ -274,7 +274,7 @@ class PS_REST_API
             return new WP_REST_Response(['categories' => $categories], 200);
         } catch (\Throwable $e) {
             error_log('[PS REST API] get_categories fatal error: ' . $e->getMessage());
-            return new WP_REST_Response(['error' => 'Server error: ' . $e->getMessage()], 500);
+            return new WP_REST_Response(['error' => 'Internal server error'], 500);
         }
     }
 
@@ -310,7 +310,7 @@ class PS_REST_API
             ], 200);
         } catch (\Throwable $e) {
             error_log('[PS REST API] get_banner fatal error: ' . $e->getMessage());
-            return new WP_REST_Response(['error' => 'Server error: ' . $e->getMessage()], 500);
+            return new WP_REST_Response(['error' => 'Internal server error'], 500);
         }
     }
 

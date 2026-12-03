@@ -28,6 +28,22 @@ class PS_Image_Watermarker
      */
     public function process_image_watermark($metadata, $attachment_id)
     {
+        // Security (v3.6.7): only watermark images that belong to showroom products.
+        // Previously EVERY upload site-wide (blog images, logos, theme assets) got the
+        // watermark permanently burned in by GD. Guard: attachment parent must be a
+        // ps_item post, or we must be inside a CSV product import.
+        $is_import = class_exists('PS_CSV_Importer') && PS_CSV_Importer::$importing;
+        if (!$is_import) {
+            $parent_id = (int) get_post_field('post_parent', $attachment_id);
+            $parent_ok = false;
+            if ($parent_id > 0) {
+                $parent_ok = get_post_field('post_type', $parent_id) === 'ps_item';
+            }
+            if (!$parent_ok) {
+                return $metadata;
+            }
+        }
+
         $defaults = class_exists('PS_Settings') ? PS_Settings::get_defaults() : [
             'type' => 'text',
             'text' => 'Pocket Showroom',

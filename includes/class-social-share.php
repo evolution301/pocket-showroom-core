@@ -37,6 +37,18 @@ class PS_Social_Share
 
         global $post;
 
+        // v3.6.7: when an SEO plugin already outputs Open Graph / Twitter tags
+        // (Rank Math / Yoast / AIOSEO / SEOPress), skip ours to avoid duplicate
+        // and conflicting og:* meta on every product page.
+        $seo_plugin_active =
+            defined('RANK_MATH_VERSION') ||
+            defined('WPSEO_VERSION') ||
+            defined('AIOSEO_VERSION') ||
+            defined('SEOPRESS_VERSION');
+        if (apply_filters('ps_social_share_skip_og', $seo_plugin_active)) {
+            return;
+        }
+
         // Default values
         $og_title = get_bloginfo('name');
         $og_desc = get_bloginfo('description');

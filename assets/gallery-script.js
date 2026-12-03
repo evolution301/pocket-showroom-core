@@ -1,493 +1,652 @@
-jQuery(document).ready(function ($) {
+/*!
+ * Pocket Showroom Core — front-end gallery script
+ * v3.7.0 (2026-09-18): ZERO-DEPENDENCY REWRITE
+ *
+ * WHY THIS FILE NO LONGER USES jQuery:
+ *   The live site runs Seraphinite Accelerator, whose cached HTML page omitted
+ *   the jquery-core / jquery-migrate script tags entirely. Every handler in the
+ *   previous version lived inside jQuery(document).ready(...), so the very first
+ *   line threw "ReferenceError: jQuery is not defined" and NOTHING was bound:
+ *   product cards did not open the lightbox and Load More did nothing.
+ *
+ *   This rewrite is plain DOM/vanilla JS and therefore cannot be broken by
+ *   jQuery being removed, deferred, combined or moved by any optimisation or
+ *   caching plugin.
+ *
+ * CONFIG SOURCE (in order of priority):
+ *   1. [data-ps-config] attribute on the gallery container (plain markup — an
+ *      HTML optimiser never defers/strips an attribute)
+ *   2. window.ps_ajax (wp_localize_script output — kept for backwards compat)
+ *   3. built-in defaults
+ *
+ * NONCE SELF-HEALING:
+ *   A cached page can serve a nonce older than the 12–24h WordPress window.
+ *   When admin-ajax answers "-1"/403 the script transparently asks
+ *   action=ps_refresh_nonce for a fresh one and retries once.
+ */
+(function () {
+    'use strict';
 
-    // ===== 全局安全检查 (Fix RISK-3) =====
-    if (typeof ps_ajax === 'undefined') {
-        console.warn('Pocket Showroom: ps_ajax not defined, gallery script aborted.');
-        return;
+    /* Idempotency guard: an optimiser may inject this file twice. */
+    if (window.__psGalleryBooted) { return; }
+    window.__psGalleryBooted = true;
+
+    var DEFAULTS = {
+        url: '',
+        nonce: '',
+        refresh_action: 'ps_refresh_nonce',
+        watermark_text: '',
+        i18n: {}
+    };
+
+    /* ------------------------------------------------------------------ *
+     * CONFIG
+     * ------------------------------------------------------------------ */
+
+    function mergeConfig(base, extra) {
+        if (!extra || typeof extra !== 'object') { return base; }
+        for (var k in extra) {
+            if (Object.prototype.hasOwnProperty.call(extra, k)) { base[k] = extra[k]; }
+        }
+        return base;
     }
 
-    // ===== UTILITIES =====
+    function readConfig() {
+        var cfg = mergeConfig({}, DEFAULTS);
+        var holder = document.querySelector('[data-ps-config]');
+        if (holder) {
+            var raw = holder.getAttribute('data-ps-config');
+            if (raw) {
+                try {
+                    var parsed = JSON.parse(raw);
+                    if (parsed && parsed.url) { mergeConfig(cfg, parsed); }
+                } catch (e) { /* malformed attribute → fall through */ }
+            }
+        }
+        if (!cfg.url && typeof window.ps_ajax !== 'undefined' && window.ps_ajax) {
+            mergeConfig(cfg, window.ps_ajax);
+        }
+        if (!cfg.url) { cfg.url = '/wp-admin/admin-ajax.php'; }
+        return cfg;
+    }
 
-    /**
-     * i18n helper: read from ps_ajax.i18n with fallback
-     */
+    var CFG = readConfig();
+
     function psI18n(key, fallback) {
-        return (ps_ajax.i18n && ps_ajax.i18n[key]) ? ps_ajax.i18n[key] : fallback;
+        return (CFG.i18n && CFG.i18n[key]) ? CFG.i18n[key] : fallback;
     }
 
-    /**
-     * Debounce: delay function execution until pause in calls
-     */
+    /* ------------------------------------------------------------------ *
+     * SMALL HELPERS
+     * ------------------------------------------------------------------ */
+
+    function $(sel, root) { return (root || document).querySelector(sel); }
+    function $$(sel, root) {
+        return Array.prototype.slice.call((root || document).querySelectorAll(sel));
+    }
+
+    function on(root, type, selector, handler, opts) {
+        root.addEventListener(type, function (e) {
+            var target = e.target;
+            if (!target || !target.closest) { return; }
+            var el = target.closest(selector);
+            if (el && root.contains(el)) { handler.call(el, e, el); }
+        }, opts || false);
+    }
+
+    function hasClass(el, cls) { return !!el && el.classList.contains(cls); }
+    function addClass(el, cls) { if (el) { el.classList.add(cls); } }
+    function removeClass(el, cls) { if (el) { el.classList.remove(cls); } }
+
+    function isVisible(el) {
+        return !!el && el.offsetWidth + el.offsetHeight > 0 &&
+            window.getComputedStyle(el).display !== 'none';
+    }
+
     function debounce(fn, delay) {
         var timer;
         return function () {
-            var context = this, args = arguments;
+            var ctx = this, args = arguments;
             clearTimeout(timer);
-            timer = setTimeout(function () {
-                fn.apply(context, args);
-            }, delay);
+            timer = setTimeout(function () { fn.apply(ctx, args); }, delay);
         };
     }
 
-    /**
-     * 统一关闭产品模态框 (Fix BUG-1)
-     * 所有关闭模态框的操作都通过此函数，确保 body class 一定被移除
-     */
-    function closeProductModal() {
-        $('#ps-modal').fadeOut(200);
-        $('body').removeClass('ps-modal-open');
+    /* Fade helper replacing jQuery fadeIn/fadeOut (no animation plugin needed) */
+    function fadeIn(el, ms) {
+        if (!el) { return; }
+        el.style.transition = 'none';
+        el.style.opacity = '0';
+        el.style.display = 'block';
+        /* force reflow so the transition below actually runs */
+        void el.offsetWidth;
+        el.style.transition = 'opacity ' + (ms || 200) + 'ms ease';
+        el.style.opacity = '1';
     }
 
-    // ===== PRODUCT MODAL =====
+    function fadeOut(el, ms, done) {
+        if (!el) { return; }
+        el.style.transition = 'opacity ' + (ms || 300) + 'ms ease';
+        el.style.opacity = '0';
+        setTimeout(function () {
+            el.style.display = 'none';
+            el.style.transition = 'none';
+            el.style.opacity = '';
+            if (done) { done(); }
+        }, ms || 300);
+    }
 
-    // Open Modal
-    $(document).on('click', '.ps-card', function (e) {
-        e.preventDefault();
-        var postId = $(this).data('id');
+    /* ------------------------------------------------------------------ *
+     * AJAX (fetch + abort-based timeout, replacing $.ajax)
+     * ------------------------------------------------------------------ */
 
-        $('#ps-modal').fadeIn(200);
-        $('body').addClass('ps-modal-open');
-        $('#ps-modal-body').html('<div class="ps-loader">' + psI18n('modal_loading', 'Loading...') + '</div>');
+    function post(body, timeoutMs) {
+        var ctrl = ('AbortController' in window) ? new AbortController() : null;
+        var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, timeoutMs || 15000) : null;
 
-        $.ajax({
-            url: ps_ajax.url,
-            type: 'POST',
-            timeout: 15000, // Fix RISK-4: 15秒超时
-            data: {
-                action: 'ps_get_product_modal',
-                post_id: postId,
-                nonce: ps_ajax.nonce
-            },
-            success: function (response) {
-                // PHP handler outputs raw HTML via wp_die(), not JSON
-                if (response && response.trim().length > 0) {
-                    $('#ps-modal-body').html(response);
-                } else {
-                    $('#ps-modal-body').html('<p>' + psI18n('modal_error', 'Error loading details.') + '</p>');
-                }
-            },
-            error: function (xhr, status) {
-                var msg = (status === 'timeout')
-                    ? psI18n('timeout_error', 'Request timed out, please try again.')
-                    : psI18n('network_error', 'Network error, please try again.');
-                $('#ps-modal-body').html('<p>' + msg + '</p>');
-            }
+        var payload = new URLSearchParams();
+        for (var k in body) {
+            if (Object.prototype.hasOwnProperty.call(body, k)) { payload.append(k, body[k]); }
+        }
+
+        return fetch(CFG.url, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+            body: payload.toString(),
+            signal: ctrl ? ctrl.signal : undefined
+        }).then(function (res) {
+            if (timer) { clearTimeout(timer); }
+            return res.text().then(function (text) {
+                return { status: res.status, text: text };
+            });
+        }, function (err) {
+            if (timer) { clearTimeout(timer); }
+            var e = new Error(err && err.name === 'AbortError' ? 'timeout' : 'network');
+            e.kind = (err && err.name === 'AbortError') ? 'timeout' : 'network';
+            throw e;
         });
+    }
+
+    /* Was the request rejected because our (cached) nonce expired? */
+    function nonceRejected(r) {
+        return r.status === 403 || r.status === 400 ||
+            (r.text && r.text.replace(/^\s+/, '').slice(0, 2) === '-1');
+    }
+
+    function refreshNonce() {
+        return post({ action: CFG.refresh_action }, 10000).then(function (r) {
+            var data;
+            try { data = JSON.parse(r.text); } catch (e) { data = null; }
+            if (data && data.success && data.data && data.data.nonce) {
+                CFG.nonce = data.data.nonce;
+                return true;
+            }
+            return false;
+        }).catch(function () { return false; });
+    }
+
+    /* POST to admin-ajax, auto-healing one stale-nonce rejection. */
+    function ajax(action, data, retried) {
+        var body = mergeConfig({ action: action, nonce: CFG.nonce }, data || {});
+        return post(body, 15000).then(function (r) {
+            if (nonceRejected(r) && !retried) {
+                return refreshNonce().then(function (ok) {
+                    if (!ok) { return r; }
+                    return ajax(action, data, true);
+                });
+            }
+            return r;
+        });
+    }
+
+    function parseJson(r) {
+        try { return JSON.parse(r.text); } catch (e) { return null; }
+    }
+
+    /* ------------------------------------------------------------------ *
+     * PRODUCT MODAL
+     * ------------------------------------------------------------------ */
+
+    function openModal(postId) {
+        var modal = $('#ps-modal');
+        var body = $('#ps-modal-body');
+        if (!modal || !body) { return; }
+        if (isVisible(modal)) { return; }   /* idempotent (touch + click can co-fire) */
+
+        fadeIn(modal, 200);
+        addClass(document.body, 'ps-modal-open');
+        body.innerHTML = '<div class="ps-loader">' + psI18n('modal_loading', 'Loading...') + '</div>';
+
+        ajax('ps_get_product_modal', { post_id: postId }).then(function (r) {
+            /* PHP handler echoes raw HTML via wp_die(), not JSON */
+            if (r.text && r.text.trim().length > 0 && !nonceRejected(r)) {
+                body.innerHTML = r.text;
+            } else {
+                body.innerHTML = '<p>' + psI18n('modal_error', 'Error loading details.') + '</p>';
+            }
+        }).catch(function (err) {
+            var msg = (err && err.kind === 'timeout')
+                ? psI18n('timeout_error', 'Request timed out, please try again.')
+                : psI18n('network_error', 'Network error, please try again.');
+            body.innerHTML = '<p>' + msg + '</p>';
+        });
+    }
+
+    function closeProductModal() {
+        fadeOut($('#ps-modal'), 200);
+        removeClass(document.body, 'ps-modal-open');
+    }
+
+    /* Card click → lightbox. Delegated so AJAX-appended cards work too. */
+    on(document, 'click', '.ps-card', function (e, card) {
+        if (e.target.closest('.ps-share-btn')) { return; }   /* share has its own handler */
+        e.preventDefault();
+        openModal(card.getAttribute('data-id'));
     });
 
-    // Close Modal — 统一使用 closeProductModal (Fix BUG-1)
-    // AUDIT2-6: 使用事件委托，因为 .ps-close 是 AJAX 动态加载到 modal 里的
-    $(document).on('click', '.ps-close', function () {
+    /* Keyboard accessibility: cards behave like buttons. */
+    on(document, 'keydown', '.ps-card', function (e, card) {
+        if (e.key === 'Enter' || e.key === ' ' || e.keyCode === 13 || e.keyCode === 32) {
+            e.preventDefault();
+            openModal(card.getAttribute('data-id'));
+        }
+    });
+
+    /* iOS Safari fast-path: the first tap only triggers :hover, the click may
+       never fire — open straight from touchend on a clean tap. */
+    var psTouch = { x: 0, y: 0, t: 0 };
+    document.addEventListener('touchstart', function (e) {
+        var card = e.target && e.target.closest ? e.target.closest('.ps-card') : null;
+        if (!card) { return; }
+        var t = e.changedTouches[0];
+        psTouch = { x: t.clientX, y: t.clientY, t: Date.now() };
+    }, { passive: true });
+
+    document.addEventListener('touchend', function (e) {
+        var card = e.target && e.target.closest ? e.target.closest('.ps-card') : null;
+        if (!card) { return; }
+        if (e.target.closest('.ps-share-btn')) { return; }
+        var t = e.changedTouches[0];
+        var moved = Math.abs(t.clientX - psTouch.x) + Math.abs(t.clientY - psTouch.y);
+        if (moved > 12 || Date.now() - psTouch.t > 600) { return; }   /* scroll / long-press */
+        e.preventDefault();
+        openModal(card.getAttribute('data-id'));
+    }, false);
+
+    on(document, 'click', '.ps-close', function (e) {
+        e.preventDefault();
         closeProductModal();
     });
 
-    $(window).on('click', function (event) {
-        if (event.target.id === 'ps-modal') { // AUDIT3-5: 严格等于
-            closeProductModal();
-        }
+    /* Click on the dark backdrop (not inside the content box) closes. */
+    on(document, 'click', '#ps-modal', function (e, modal) {
+        if (e.target === modal) { closeProductModal(); }
     });
 
-    // ===== SEARCH & FILTER =====
+    /* ------------------------------------------------------------------ *
+     * SEARCH (client side) + CATEGORY FILTER
+     * ------------------------------------------------------------------ */
 
-    // Simple Search (Client Side) — debounced (Fix F1)
-    $('#ps-search').on('keyup', debounce(function () {
-        var value = $(this).val().toLowerCase();
-        $(".ps-gallery-grid .ps-card").each(function () {
-            $(this).toggle($(this).text().toLowerCase().indexOf(value) > -1);
-        });
-        if (value.length > 0) {
-            $('.ps-filter-btn').removeClass('active');
-        }
-    }, 300));
+    var searchInput = $('#ps-search');
+    if (searchInput) {
+        searchInput.addEventListener('keyup', debounce(function () {
+            var value = (searchInput.value || '').toLowerCase();
+            $$('.ps-gallery-grid .ps-card').forEach(function (card) {
+                var match = (card.textContent || '').toLowerCase().indexOf(value) > -1;
+                card.style.display = match ? '' : 'none';
+            });
+            if (value.length > 0) {
+                $$('.ps-filter-btn').forEach(function (b) { removeClass(b, 'active'); });
+            }
+        }, 300));
+    }
 
-    // Category Filter (Client Side) & Scroll to Top
-    $('.ps-filter-btn').on('click', function () {
-        var cat = $(this).data('cat');
+    on(document, 'click', '.ps-filter-btn', function (e, btn) {
+        e.preventDefault();
+        var cat = btn.getAttribute('data-cat') || 'all';
 
-        // Sync active states
-        $('.ps-filter-btn').removeClass('active');
-        $(this).addClass('active');
+        $$('.ps-filter-btn').forEach(function (b) { removeClass(b, 'active'); });
+        addClass(btn, 'active');
 
-        // Smooth scroll back to the top of the filters logic (Fix #13 & #14)
-        var $filterBar = $('.ps-gallery-filters');
-        if ($filterBar.length && window.innerWidth >= 768) {
-            // Target slightly above the filter bar to account for header styling delays 
-            // and the new 20px top offset (e.g. 70px buffer)
-            var filterTop = $filterBar.offset().top - 70; 
-            // Only scroll if we are already scrolled down past the target
-            if ($(window).scrollTop() > filterTop) {
-                // Smoothly animate the scrollbar
-                $('html, body').animate({ scrollTop: filterTop }, 400, 'swing');
+        /* Keep the filter bar in view on desktop after filtering. */
+        var filterBar = $('.ps-gallery-filters');
+        if (filterBar && window.innerWidth >= 768) {
+            var filterTop = filterBar.getBoundingClientRect().top + window.pageYOffset - 70;
+            if (window.pageYOffset > filterTop) {
+                window.scrollTo({ top: filterTop, behavior: 'smooth' });
             }
         }
 
-        // Clear search
-        $('#ps-search').val('');
+        if (searchInput) { searchInput.value = ''; }
 
-        var $grid = $('.ps-gallery-grid');
-        var $wrap = $('#ps-load-more-wrap');
-        var perPage = $wrap.length ? parseInt($wrap.data('per-page'), 10) || 12 : 12;
+        var grid = $('.ps-gallery-grid');
+        var wrap = $('#ps-load-more-wrap');
+        var perPage = wrap ? (parseInt(wrap.getAttribute('data-per-page'), 10) || 12) : 12;
         var loadMoreText = psI18n('load_more', 'Load More');
+        if (!grid) { return; }
 
-        // Show Loading State
-        $grid.html('<div class="ps-loader" style="grid-column: 1 / -1; margin: 40px auto; text-align: center;">' + psI18n('loading', 'Loading...') + '</div>');
-        if ($wrap.length) {
-            $wrap.hide(); // Hide load more while loading new category
-        }
+        grid.innerHTML = '<div class="ps-loader" style="grid-column: 1 / -1; margin: 40px auto; text-align: center;">' +
+            psI18n('loading', 'Loading...') + '</div>';
+        if (wrap) { wrap.style.display = 'none'; }
 
-        $.ajax({
-            url: ps_ajax.url,
-            type: 'POST',
-            timeout: 15000,
-            data: {
-                action: 'ps_load_more',
-                page: 1,
-                per_page: perPage,
-                category: (cat === 'all') ? ($('#ps-load-more-wrap').data('category') || 'all') : cat,
-                nonce: ps_ajax.nonce
-            },
-            success: function(response) {
-                if (response.success && response.data.html) {
-                    $grid.html(response.data.html);
-                    if ($wrap.length) {
-                        var maxPages = parseInt(response.data.max_pages, 10) || 1;
-                        $wrap.data('page', 1);
-                        $wrap.data('max', maxPages);
-                        if (maxPages > 1) {
-                            $wrap.show();
-                            $wrap.find('.ps-load-more-btn').removeClass('loading').text(loadMoreText).show();
-                        } else {
-                            $wrap.hide();
+        var baseCat = wrap ? (wrap.getAttribute('data-category') || 'all') : 'all';
+
+        ajax('ps_load_more', {
+            page: 1,
+            per_page: perPage,
+            category: (cat === 'all') ? baseCat : cat
+        }).then(function (r) {
+            var res = parseJson(r);
+            if (res && res.success && res.data && res.data.html) {
+                grid.innerHTML = res.data.html;
+                if (wrap) {
+                    var maxPages = parseInt(res.data.max_pages, 10) || 1;
+                    wrap.setAttribute('data-page', '1');
+                    wrap.setAttribute('data-max', maxPages);
+                    var btn = $('.ps-load-more-btn', wrap);
+                    if (maxPages > 1) {
+                        wrap.style.display = '';
+                        if (btn) {
+                            removeClass(btn, 'loading');
+                            btn.textContent = loadMoreText;
+                            btn.style.display = '';
                         }
+                    } else {
+                        wrap.style.display = 'none';
                     }
-                } else {
-                    $grid.html('<p style="grid-column: 1 / -1; text-align: center;">' + psI18n('no_results', 'No items found.') + '</p>');
                 }
-            },
-            error: function() {
-                $grid.html('<p style="grid-column: 1 / -1; text-align: center;">' + psI18n('error', 'Error loading products.') + '</p>');
+            } else {
+                grid.innerHTML = '<p style="grid-column: 1 / -1; text-align: center;">' +
+                    psI18n('no_results', 'No items found.') + '</p>';
             }
+        }).catch(function () {
+            grid.innerHTML = '<p style="grid-column: 1 / -1; text-align: center;">' +
+                psI18n('error', 'Error loading products.') + '</p>';
         });
     });
 
-    // ===== HIDE THEME HEADER ON SCROLL (Fix #12) =====
-    // Goal: Maximize screen space for the gallery by hiding WP headers when scrolled down.
-    var lastScrollTop = $(window).scrollTop();
-    var isHeaderHidden = false;
+    /* ------------------------------------------------------------------ *
+     * HIDE THEME HEADER ON SCROLL (desktop only)
+     * ------------------------------------------------------------------ */
+
+    var headerHidden = false;
     var ticking = false;
 
-    $(window).on('scroll', function () {
-        lastScrollTop = $(window).scrollTop();
-        if (!ticking) {
-            window.requestAnimationFrame(function () {
-                // Fix #15: Disable header hiding on mobile
-                if (window.innerWidth < 768) {
-                    if (isHeaderHidden) {
-                        $('body').removeClass('ps-hide-theme-header');
-                        isHeaderHidden = false;
-                    }
-                    ticking = false;
-                    return;
-                }
-
-                var $filterBar = $('.ps-gallery-filters');
-                if ($filterBar.length) {
-                    var filterTop = $filterBar.offset().top;
-                    var triggerPoint = filterTop - 50; // Start hiding just before filters hit the top
-
-                    if (lastScrollTop > triggerPoint) {
-                        if (!isHeaderHidden) {
-                            $('body').addClass('ps-hide-theme-header');
-                            isHeaderHidden = true;
-                        }
-                    } else {
-                        if (isHeaderHidden) {
-                            $('body').removeClass('ps-hide-theme-header');
-                            isHeaderHidden = false;
-                        }
-                    }
+    window.addEventListener('scroll', function () {
+        if (ticking) { return; }
+        ticking = true;
+        window.requestAnimationFrame(function () {
+            if (window.innerWidth < 768) {
+                if (headerHidden) {
+                    removeClass(document.body, 'ps-hide-theme-header');
+                    headerHidden = false;
                 }
                 ticking = false;
-            });
-            ticking = true;
-        }
-    });
-
-    // ===== CATEGORY TOGGLE (Removed in favor of horizontal scroll with mask) =====
-
-    // ===== LOAD MORE (Fix #10 + Fix #20 i18n) =====
-    var loadMoreText = psI18n('load_more', 'Load More');
-    var loadingText = psI18n('loading', 'Loading...');
-
-    $('#ps-load-more-btn').on('click', function () {
-        var $wrap = $('#ps-load-more-wrap');
-        var $btn = $(this);
-        var currentPage = parseInt($wrap.data('page'), 10) || 1;  // AUDIT3-6: NaN 保护
-        var maxPages = parseInt($wrap.data('max'), 10) || 1;       // AUDIT3-6: NaN 保护
-        var perPage = parseInt($wrap.data('per-page'), 10) || 12;  // AUDIT3-6: NaN 保护
-        var nextPage = currentPage + 1;
-
-        // 防止重复点击
-        if ($btn.hasClass('loading')) return;
-        $btn.addClass('loading').text(loadingText);
-
-        $.ajax({
-            url: ps_ajax.url,
-            type: 'POST',
-            timeout: 15000, // Fix RISK-5: 15秒超时
-            data: {
-                action: 'ps_load_more',
-                page: nextPage,
-                per_page: perPage,
-                category: (function () {
-                    var activeCat = $('.ps-filter-btn.active').data('cat');
-                    if (activeCat && activeCat !== 'all') return activeCat;
-                    var baseCat = $('#ps-load-more-wrap').data('category');
-                    return baseCat || 'all';
-                })(),
-                nonce: ps_ajax.nonce
-            },
-            success: function (response) {
-                if (response.success && response.data.html) {
-                    // 将新卡片追加到网格中
-                    $('.ps-gallery-grid').append(response.data.html);
-                    $wrap.data('page', nextPage);
-
-                    // 判断是否已到最后一页
-                    if (nextPage >= maxPages) {
-                        $wrap.fadeOut(300);
-                    } else {
-                        $btn.removeClass('loading').text(loadMoreText);
-                    }
-                } else {
-                    $wrap.fadeOut(300); // 没有更多内容
-                }
-            },
-            error: function () {
-                $btn.removeClass('loading').text(loadMoreText);
+                return;
             }
+            var filterBar = $('.ps-gallery-filters');
+            if (filterBar) {
+                var filterTop = filterBar.getBoundingClientRect().top + window.pageYOffset;
+                var trigger = filterTop - 50;
+                if (window.pageYOffset > trigger) {
+                    if (!headerHidden) {
+                        addClass(document.body, 'ps-hide-theme-header');
+                        headerHidden = true;
+                    }
+                } else if (headerHidden) {
+                    removeClass(document.body, 'ps-hide-theme-header');
+                    headerHidden = false;
+                }
+            }
+            ticking = false;
+        });
+    }, { passive: true });
+
+    /* ------------------------------------------------------------------ *
+     * LOAD MORE
+     * ------------------------------------------------------------------ */
+
+    on(document, 'click', '#ps-load-more-btn, .ps-load-more-btn', function (e, btn) {
+        e.preventDefault();
+        if (hasClass(btn, 'loading')) { return; }
+
+        var wrap = $('#ps-load-more-wrap');
+        if (!wrap) { return; }
+        var grid = $('.ps-gallery-grid');
+        if (!grid) { return; }
+
+        var currentPage = parseInt(wrap.getAttribute('data-page'), 10) || 1;
+        var maxPages = parseInt(wrap.getAttribute('data-max'), 10) || 1;
+        var perPage = parseInt(wrap.getAttribute('data-per-page'), 10) || 12;
+        var nextPage = currentPage + 1;
+        var loadMoreText = psI18n('load_more', 'Load More');
+
+        addClass(btn, 'loading');
+        btn.textContent = psI18n('loading', 'Loading...');
+
+        var activeCat = $('.ps-filter-btn.active');
+        var cat = activeCat ? activeCat.getAttribute('data-cat') : '';
+        if (!cat || cat === 'all') { cat = wrap.getAttribute('data-category') || 'all'; }
+
+        ajax('ps_load_more', {
+            page: nextPage,
+            per_page: perPage,
+            category: cat
+        }).then(function (r) {
+            var res = parseJson(r);
+            if (res && res.success && res.data && res.data.html) {
+                grid.insertAdjacentHTML('beforeend', res.data.html);
+                wrap.setAttribute('data-page', nextPage);
+                if (nextPage >= maxPages) {
+                    fadeOut(wrap, 300);
+                } else {
+                    removeClass(btn, 'loading');
+                    btn.textContent = loadMoreText;
+                }
+            } else {
+                fadeOut(wrap, 300);
+            }
+        }).catch(function () {
+            removeClass(btn, 'loading');
+            btn.textContent = loadMoreText;
         });
     });
 
-    // ===== SHARE FUNCTIONALITY =====
+    /* ------------------------------------------------------------------ *
+     * SHARE SHEET
+     * ------------------------------------------------------------------ */
 
-    // Current share data (stored when share is triggered)
     var currentShareData = { title: '', desc: '', url: '', img: '' };
 
-    /**
-     * Open Share Sheet with provided data
-     * Fix IMPROVE-8: 使用 CSS class 控制布局隐藏，而非 JS DOM 操作
-     */
     function openShareSheet(title, desc, url, img) {
-        currentShareData = { title: title, desc: desc, url: url, img: img };
+        currentShareData = { title: title || '', desc: desc || '', url: url || '', img: img || '' };
 
-        // Populate preview
-        $('#ps-share-preview-title').text(title || psI18n('untitled', 'Untitled'));
-        $('#ps-share-preview-desc').text(desc || url);
-        if (img) {
-            $('#ps-share-preview-img').attr('src', img).show();
-        } else {
-            $('#ps-share-preview-img').hide();
+        var t = $('#ps-share-preview-title');
+        var d = $('#ps-share-preview-desc');
+        var i = $('#ps-share-preview-img');
+        if (t) { t.textContent = title || psI18n('untitled', 'Untitled'); }
+        if (d) { d.textContent = desc || url || ''; }
+        if (i) {
+            if (img) { i.setAttribute('src', img); i.style.display = ''; }
+            else { i.style.display = 'none'; }
         }
 
-        // 使用 CSS class 隐藏页面布局元素 (Fix IMPROVE-8)
-        $('body').addClass('ps-share-open');
-
-        // Show overlay
-        $('#ps-share-sheet-overlay').addClass('active');
+        addClass(document.body, 'ps-share-open');
+        addClass($('#ps-share-sheet-overlay'), 'active');
     }
 
-    /**
-     * Close Share Sheet
-     */
     function closeShareSheet() {
-        $('#ps-share-sheet-overlay').removeClass('active');
-
-        // 移除 CSS class 恢复页面布局 (Fix IMPROVE-8)
-        $('body').removeClass('ps-share-open');
+        removeClass($('#ps-share-sheet-overlay'), 'active');
+        removeClass(document.body, 'ps-share-open');
     }
 
-    /**
-     * Show toast notification
-     */
     function showToast(message) {
-        var $toast = $('#ps-toast');
-        $toast.text(message).addClass('show');
-        setTimeout(function () {
-            $toast.removeClass('show');
-        }, 2000);
+        var toast = $('#ps-toast');
+        if (!toast) { return; }
+        toast.textContent = message;
+        addClass(toast, 'show');
+        setTimeout(function () { removeClass(toast, 'show'); }, 2000);
     }
 
-    // -- Share Button on Product Cards --
-    $(document).on('click', '.ps-share-btn', function (e) {
+    on(document, 'click', '.ps-share-btn', function (e, btn) {
         e.preventDefault();
-        e.stopPropagation(); // Prevent card click (modal open)
-
-        var title = $(this).data('share-title');
-        var desc = $(this).data('share-desc');
-        var url = $(this).data('share-url');
-        var img = $(this).data('share-img');
-
-        openShareSheet(title, desc, url, img);
+        e.stopPropagation();
+        openShareSheet(
+            btn.getAttribute('data-share-title'),
+            btn.getAttribute('data-share-desc'),
+            btn.getAttribute('data-share-url'),
+            btn.getAttribute('data-share-img')
+        );
     });
 
-    // -- Share Button on Banner --
-    $(document).on('click', '.ps-banner-share-btn', function (e) {
+    on(document, 'click', '.ps-banner-share-btn', function (e, btn) {
         e.preventDefault();
-
-        var title = $(this).data('share-title');
-        var desc = $(this).data('share-desc');
-        var url = $(this).data('share-url');
-        var img = $(this).data('share-img');
-
-        openShareSheet(title, desc, url, img);
+        openShareSheet(
+            btn.getAttribute('data-share-title'),
+            btn.getAttribute('data-share-desc'),
+            btn.getAttribute('data-share-url'),
+            btn.getAttribute('data-share-img')
+        );
     });
 
-    // -- Close Share Sheet --
-    $('#ps-share-sheet-close').on('click', closeShareSheet);
-    $(document).on('click', '#ps-share-sheet-overlay', function (e) {
-        if (e.target === this) closeShareSheet();
+    on(document, 'click', '#ps-share-sheet-close', function (e) {
+        e.preventDefault();
+        closeShareSheet();
     });
 
-    // -- WhatsApp Share --
-    $('#ps-share-whatsapp').on('click', function () {
+    on(document, 'click', '#ps-share-sheet-overlay', function (e, overlay) {
+        if (e.target === overlay) { closeShareSheet(); }
+    });
+
+    on(document, 'click', '#ps-share-whatsapp', function (e) {
+        e.preventDefault();
         var text = currentShareData.title + '\n' + currentShareData.url;
         if (currentShareData.desc) {
             text = currentShareData.title + '\n' + currentShareData.desc + '\n' + currentShareData.url;
         }
-        var waUrl = 'https://api.whatsapp.com/send?text=' + encodeURIComponent(text);
-        window.open(waUrl, '_blank');
+        window.open('https://api.whatsapp.com/send?text=' + encodeURIComponent(text), '_blank');
         closeShareSheet();
     });
 
-    // -- WeChat Share (show QR code) --
-    $('#ps-share-wechat').on('click', function () {
+    on(document, 'click', '#ps-share-wechat', function (e) {
+        e.preventDefault();
         closeShareSheet();
         psOpenWeChatQR(currentShareData.url);
     });
 
-    // -- Copy Link --
-    $('#ps-share-copy').on('click', function () {
+    on(document, 'click', '#ps-share-copy', function (e) {
+        e.preventDefault();
         psCopyToClipboard(currentShareData.url);
         closeShareSheet();
         showToast(psI18n('link_copied', 'Link copied!'));
     });
 
-    // -- QR Modal Close -- (AUDIT2-3: 改用 CSS class 管理 overflow)
-    $('#ps-qr-close').on('click', function () {
-        $('#ps-qr-overlay').removeClass('active');
-        $('body').removeClass('ps-modal-open');
+    /* ------------------------------------------------------------------ *
+     * QR MODAL
+     * ------------------------------------------------------------------ */
+
+    on(document, 'click', '#ps-qr-close', function (e) {
+        e.preventDefault();
+        removeClass($('#ps-qr-overlay'), 'active');
+        removeClass(document.body, 'ps-modal-open');
     });
-    $(document).on('click', '#ps-qr-overlay', function (e) {
-        if (e.target === this) {
-            $(this).removeClass('active');
-            $('body').removeClass('ps-modal-open');
+
+    on(document, 'click', '#ps-qr-overlay', function (e, overlay) {
+        if (e.target === overlay) {
+            removeClass(overlay, 'active');
+            removeClass(document.body, 'ps-modal-open');
         }
     });
 
-    // -- QR Copy Button --
-    $('#ps-qr-copy-btn').on('click', function () {
-        var url = $('#ps-qr-url-input').val();
-        psCopyToClipboard(url);
+    on(document, 'click', '#ps-qr-copy-btn', function (e) {
+        e.preventDefault();
+        var input = $('#ps-qr-url-input');
+        psCopyToClipboard(input ? input.value : '');
         showToast(psI18n('link_copied', 'Link copied!'));
     });
 
-    // ===== KEYBOARD ACCESSIBILITY (Fix F5 + Fix BUG-1) =====
-    $(document).on('keydown', function (e) {
-        if (e.key === 'Escape' || e.keyCode === 27) {
-            // Close product modal — 统一使用 closeProductModal
-            if ($('#ps-modal').is(':visible')) {
-                closeProductModal();
-                return;
-            }
-            // Close QR overlay (AUDIT2-3)
-            if ($('#ps-qr-overlay').hasClass('active')) {
-                $('#ps-qr-overlay').removeClass('active');
-                $('body').removeClass('ps-modal-open');
-                return;
-            }
-            // Close share sheet
-            if ($('#ps-share-sheet-overlay').hasClass('active')) {
-                closeShareSheet();
-                return;
-            }
+    /* ------------------------------------------------------------------ *
+     * KEYBOARD (Esc closes topmost layer)
+     * ------------------------------------------------------------------ */
+
+    document.addEventListener('keydown', function (e) {
+        if (e.key !== 'Escape' && e.keyCode !== 27) { return; }
+        if (isVisible($('#ps-modal'))) { closeProductModal(); return; }
+        if (hasClass($('#ps-qr-overlay'), 'active')) {
+            removeClass($('#ps-qr-overlay'), 'active');
+            removeClass(document.body, 'ps-modal-open');
+            return;
         }
+        if (hasClass($('#ps-share-sheet-overlay'), 'active')) { closeShareSheet(); }
     });
 
-    /**
-     * Copy text to clipboard (with fallback) — Fix F3
-     */
+    /* ------------------------------------------------------------------ *
+     * CLIPBOARD
+     * ------------------------------------------------------------------ */
+
     function psCopyToClipboard(text) {
         if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(text).catch(function () {
-                // Permission denied → fallback to execCommand
-                psFallbackCopy(text);
-            });
+            navigator.clipboard.writeText(text).catch(function () { psFallbackCopy(text); });
         } else {
             psFallbackCopy(text);
         }
     }
 
     function psFallbackCopy(text) {
-        // AUDIT3-7: 使用 textarea 而非 input，iOS Safari 对 input.select() 支持不佳
-        var $temp = $('<textarea>');
-        $temp.css({ position: 'fixed', opacity: 0, left: '-9999px' });
-        $('body').append($temp);
-        $temp.val(text);
-        $temp[0].select();
-        try { document.execCommand('copy'); } catch (e) { /* noop */ }
-        $temp.remove();
+        var ta = document.createElement('textarea');   /* textarea: iOS-safe */
+        ta.style.cssText = 'position:fixed;opacity:0;left:-9999px;';
+        document.body.appendChild(ta);
+        ta.value = text;
+        ta.select();
+        try { document.execCommand('copy'); } catch (err) { /* noop */ }
+        document.body.removeChild(ta);
     }
 
-});
+    /* ------------------------------------------------------------------ *
+     * GLOBAL FUNCTIONS (called from inline onclick in the modal markup)
+     * ------------------------------------------------------------------ */
 
-/**
- * Global function: Share to WhatsApp (called from modal)
- */
-function psShareWhatsApp(title, url) {
-    var text = title + '\n' + url;
-    var waUrl = 'https://api.whatsapp.com/send?text=' + encodeURIComponent(text);
-    window.open(waUrl, '_blank');
-}
+    window.psShareWhatsApp = function (title, url) {
+        window.open('https://api.whatsapp.com/send?text=' +
+            encodeURIComponent(title + '\n' + url), '_blank');
+    };
 
-/**
- * Global function: Open WeChat QR Modal (called from modal and share sheet)
- * Fix IMPROVE-7: 不再使用 replaceWith 破坏 DOM，改用 hide + 错误提示
- */
-function psOpenWeChatQR(url) {
-    // Use QR Server API to generate QR code image
-    var qrApiUrl = 'https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=' + encodeURIComponent(url);
+    window.psOpenWeChatQR = function (url) {
+        var img = $('#ps-qr-image');
+        var existingError = $('#ps-qr-error');
+        if (existingError) { existingError.style.display = 'none'; }
 
-    var $img = jQuery('#ps-qr-image');
-
-    // AUDIT2-4: 每次从 DOM 重新查询错误提示元素，避免闭包缓存问题
-    var $existingError = jQuery('#ps-qr-error');
-
-    // 重置状态：显示图片，隐藏错误
-    $img.show();
-    if ($existingError.length) {
-        $existingError.hide();
-    }
-
-    // Fix IMPROVE-7: 使用 hide + 错误提示而非 replaceWith
-    $img.off('error').on('error', function () {
-        jQuery(this).hide();
-        // AUDIT2-4: 在 error 回调内重新查询 DOM
-        var $errEl = jQuery('#ps-qr-error');
-        if (!$errEl.length) {
-            // 首次创建错误提示
-            var errText = (typeof ps_ajax !== 'undefined' && ps_ajax.i18n && ps_ajax.i18n.qr_error)
-                ? ps_ajax.i18n.qr_error
-                : 'QR code failed to load. Please copy the link below.';
-            jQuery('<p id="ps-qr-error" style="color:#999; font-size:13px; padding:20px;">' + errText + '</p>')
-                .insertAfter(jQuery(this));
-        } else {
-            $errEl.show();
+        if (img) {
+            img.style.display = '';
+            img.onerror = function () {
+                img.style.display = 'none';
+                var errEl = $('#ps-qr-error');
+                if (!errEl) {
+                    var errText = (CFG.i18n && CFG.i18n.qr_error)
+                        ? CFG.i18n.qr_error
+                        : 'QR code failed to load. Please copy the link below.';
+                    var p = document.createElement('p');
+                    p.id = 'ps-qr-error';
+                    p.setAttribute('style', 'color:#999;font-size:13px;padding:20px;');
+                    p.textContent = errText;
+                    if (img.parentNode) { img.parentNode.insertBefore(p, img.nextSibling); }
+                } else {
+                    errEl.style.display = '';
+                }
+            };
+            img.setAttribute('src', 'https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=' +
+                encodeURIComponent(url));
         }
-    });
-    $img.attr('src', qrApiUrl);
-    jQuery('#ps-qr-url-input').val(url);
-    jQuery('#ps-qr-overlay').addClass('active');
-    // AUDIT2-3: 使用 CSS class 管理 body overflow
-    jQuery('body').addClass('ps-modal-open');
-}
+
+        var input = $('#ps-qr-url-input');
+        if (input) { input.value = url; }
+        addClass($('#ps-qr-overlay'), 'active');
+        addClass(document.body, 'ps-modal-open');
+    };
+
+    /* Mark the container as initialised — used by the inline bootstrap watchdog. */
+    var container = $('.ps-gallery-container') || document.body;
+    container.setAttribute('data-ps-ready', '1');
+
+}());

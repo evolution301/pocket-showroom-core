@@ -17,7 +17,9 @@
 /* Banner Styles */
 .ps-banner {
     position: relative;
+    overflow: hidden;
     width: 100%;
+    box-sizing: border-box; /* content-box 下移动端 padding:50px 15px 会把页面撑宽 30px（375→405） */
     height: 85vh;
     background-size: cover;
     background-position: center;
@@ -28,6 +30,17 @@
     margin-bottom: 40px;
     color: #fff;
     text-align: center;
+}
+
+.ps-banner-bg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center;
+    z-index: 0;
+    pointer-events: none;
 }
 
 .ps-banner-overlay {
@@ -44,11 +57,14 @@
 .ps-banner-content {
     position: relative;
     z-index: 2;
-    max-width: 800px;
+    max-width: 1100px;
+    box-sizing: border-box; /* 同上：width:100% + padding 20px 会多出 40px（375→415） */
     padding: 20px;
 }
 
 .ps-banner h1 {
+    /* Fix #32 (2026-08-15): 沿用站点标题字体（main.css h1 = --primitive-font-heading） */
+    font-family: var(--primitive-font-heading, 'Archivo'), sans-serif;
     font-size: 52px;
     margin: 0 0 45px;
     font-weight: 700;
@@ -62,7 +78,7 @@
     font-size: 18px;
     line-height: 1.7;
     color: var(--ps-desc-color, rgba(255, 255, 255, 0.92));
-    max-width: 720px;
+    max-width: 900px;
     margin: 0 auto;
     text-align: center;
     font-weight: 300;
@@ -128,10 +144,12 @@
 }
 
 .ps-gallery-container {
-    max-width: 1200px;
+    max-width: 1400px;
     margin: 0 auto;
     padding: 0 20px;
-    font-family: 'SF Pro Display', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Helvetica Neue', Arial, sans-serif;
+    /* Fix #32 (2026-08-15): 沿用站点 body 字体栈（main.css --primitive-font-body）。
+       原 'SF Pro Display' 为 Apple 专属，Windows/Android 静默回退 Segoe UI 与全站不一致 */
+    font-family: var(--primitive-font-body, 'Manrope'), -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     letter-spacing: 0.01em;
     line-height: 1.6;
 }
@@ -287,7 +305,7 @@ header, .site-header, #masthead, .elementor-location-header {
     cursor: pointer;
     font-size: 14px;
     font-weight: 500;
-    transition: all 0.3s cubic-bezier(0.165, 0.84, 0.44, 1);
+    transition: background 0.3s, color 0.3s, border-color 0.3s, transform 0.3s cubic-bezier(0.165, 0.84, 0.44, 1);
     color: var(--ps-text-secondary);
     letter-spacing: 0.02em;
     white-space: nowrap;
@@ -296,6 +314,10 @@ header, .site-header, #masthead, .elementor-location-header {
 
 .ps-filter-btn:hover {
     background: var(--ps-bg-secondary);
+    /* v3.6.10 (2026-09-03): /pocket-showroom/ page HTML embeds a global
+       button:hover{color:#fff} rule that out-specifies .ps-filter-btn (0,1,0),
+       turning hovered pills into white-on-white. Pin the color explicitly. */
+    color: var(--ps-text-secondary);
     transform: translateY(-2px);
 }
 
@@ -350,7 +372,7 @@ header, .site-header, #masthead, .elementor-location-header {
 
 @media (min-width: 768px) {
     .ps-gallery-grid {
-        grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+        grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
         gap: 24px;
     }
 
@@ -452,9 +474,12 @@ header, .site-header, #masthead, .elementor-location-header {
     border: 1px solid #f0f0f0;
     border-radius: 4px;
     overflow: hidden;
-    transition: all 0.4s cubic-bezier(0.165, 0.84, 0.44, 1);
+    transition: transform 0.3s cubic-bezier(0.165, 0.84, 0.44, 1), box-shadow 0.3s ease;
     cursor: pointer;
     box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+    will-change: transform;
+    content-visibility: auto;
+    contain-intrinsic-size: 240px 320px;
 }
 
 .ps-card:hover {
@@ -747,7 +772,8 @@ body.ps-share-open #wpadminbar {
     padding: 0;
     border: 1px solid var(--ps-text-light);
     width: 90%;
-    max-width: 900px;
+    /* Fix #31 (2026-08-15): 900px → 1000px，给信息栏更多呼吸空间 */
+    max-width: 1000px;
     border-radius: 8px;
     position: relative;
     min-height: 400px;
@@ -825,7 +851,8 @@ body.ps-share-open #wpadminbar {
 .ps-modal-info {
     flex: 1;
     min-width: 300px;
-    max-width: 450px;
+    /* Fix #31 (2026-08-15): 450px → 500px，长标题/长译文更从容 */
+    max-width: 500px;
     padding: 30px;
     /* 关键：min-height:0 + overflow-y:auto 才能在flex子元素内部独立滚动 */
     min-height: 0;
@@ -1651,57 +1678,116 @@ body.ps-share-open #wpadminbar {
 }
 
 /* =========================================================================
-   Unified Single Product & Modal Styling
-   (Card-based layout mimicking WeChat Mini-program)
+   Single Product Page — Evergo design system (2026-08-15 redesign)
+   Tokens: --primitive-font-heading(Archivo) / --primitive-ink-* / blue accent
+   Modal (.ps-modal-info) reuses card classes — big-type rules are scoped
+   to .ps-single-product-wrapper only so the modal stays compact.
    ========================================================================= */
 
+/* --- Page shell: neutralize GeneratePress wrappers on single ps_item --- */
+body.single-ps_item .entry-title,
+body.single-ps_item .entry-meta,
+body.single-ps_item .cat-links,
+body.single-ps_item .widget-area,
+body.single-ps_item .page-header-image-single,
+body.single-ps_item .entry-header {
+    display: none !important;
+}
+
+body.single-ps_item .site-content,
+body.single-ps_item .content-area,
+body.single-ps_item .site-main {
+    padding: 0 !important;
+    margin: 0 !important;
+}
+
+body.single-ps_item .inside-article,
+body.single-ps_item .entry-summary,
+body.single-ps_item .entry-content {
+    padding: 0 !important;
+    margin: 0 !important;
+}
+
+body.single-ps_item #content .grid-container {
+    max-width: 1240px;
+}
+
+/* If theme or Elementor injected default styles, keep them from breaking layout */
+body.single-ps_item.elementor-page .elementor-section-wrap {
+    display: none;
+}
+
+/* --- Wrapper & two-column layout --- */
 .ps-single-product-wrapper {
-    max-width: 680px;
+    max-width: 100%;
     margin: 0 auto;
     background: #ffffff;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-    padding-bottom: 90px;
+    font-family: var(--primitive-font-body, 'Manrope'), -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+    color: var(--primitive-ink-900, #10131A);
+    padding: 24px clamp(20px, 4vw, 48px) 88px;
 }
 
-.ps-single-swiper {
-    width: 100%;
-    aspect-ratio: 1 / 1;
-    background: #fff;
-    position: relative;
+@media (min-width: 961px) {
+    .ps-single-product-wrapper {
+        display: grid;
+        grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+        gap: clamp(40px, 5vw, 72px);
+        /* no align-items:start — the gallery column must stretch to the full
+           row height so the sticky last image has pinning room while the
+           (taller) info column keeps scrolling */
+        padding-top: 48px;
+        max-width: 1240px;
+    }
+
+    .ps-single-product-wrapper .ps-single-content {
+        padding: 0;
+        max-width: 520px;
+    }
 }
 
-.ps-single-swiper-slide {
+.ps-single-content {
+    padding: 8px 0 0;
     display: flex;
-    align-items: center;
-    justify-content: center;
-    background: #fff;
+    flex-direction: column;
 }
 
-.ps-single-swiper-slide img {
+/* --- Vertical gallery stack: images laid out one by one, page-scroll
+       friendly; last image pins to top so the longer info column never
+       scrolls the product out of view (desktop) --- */
+.ps-single-gallery {
+    display: flex;
+    flex-direction: column;
+    gap: clamp(16px, 2vw, 24px);
+}
+
+.ps-gitem {
+    position: relative;
+    margin: 0;
+    border-radius: 20px;
+    overflow: hidden;
+    background: #F4F4F2;
+}
+
+.ps-gitem img {
     width: 100%;
-    height: 100%;
-    object-fit: contain;
+    height: auto;
     display: block;
 }
 
-.ps-single-swiper .swiper-pagination-bullet-active {
-    background: var(--ps-primary-color, #007cba);
+@media (min-width: 961px) {
+    .ps-single-gallery .ps-gitem:last-child {
+        position: sticky;
+        top: 104px;
+    }
 }
 
-/* 卡片布局 */
-.ps-single-content {
-    padding: 24px;
-    display: flex;
-    flex-direction: column;
-    gap: 20px;
-}
-
+/* --- Info cards --- */
 .ps-single-card {
-    background: #fff;
+    background: #ffffff;
     border-radius: 0;
-    padding: 24px 0;
+    padding: 26px 0;
     box-shadow: none;
-    border-bottom: 1px solid #E5E7EB;
+    border-bottom: 1px solid var(--primitive-ink-100, #E2E6EE);
 }
 
 .ps-single-card:last-child {
@@ -1709,67 +1795,175 @@ body.ps-share-open #wpadminbar {
 }
 
 .ps-card-highlight {
-    padding-top: 10px;
-    padding-bottom: 24px;
+    padding-top: 18px;
+    padding-bottom: 26px;
+}
+
+/* Eyebrow — single page only, not in modal */
+.ps-single-product-wrapper .ps-card-highlight::before {
+    content: 'EVERGO SHOWROOM';
+    display: block;
+    font-family: var(--primitive-font-heading, 'Archivo'), sans-serif;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.22em;
+    color: var(--primitive-ink-400, #6B7686);
+    margin-bottom: 10px;
 }
 
 .ps-single-title {
-    font-size: 24px;
+    font-family: var(--primitive-font-heading, 'Archivo'), sans-serif;
+    font-size: 22px;
     font-weight: 700;
-    color: #111827;
-    margin: 0 0 20px 0;
-    line-height: 1.3;
-    letter-spacing: -0.01em;
+    color: var(--primitive-ink-950, #0C0F16);
+    margin: 0 0 16px 0;
+    line-height: 1.2;
+    letter-spacing: -0.015em;
+}
+
+.ps-single-product-wrapper .ps-single-title {
+    font-size: clamp(27px, 3vw, 38px);
+    line-height: 1.12;
+    letter-spacing: -0.02em;
+    margin-bottom: 18px;
 }
 
 .ps-single-meta-flex {
     display: flex;
-    justify-content: space-between;
+    justify-content: flex-start;
     align-items: center;
     flex-wrap: wrap;
-    gap: 12px;
+    gap: 12px 32px;
 }
 
 .ps-meta-item {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 6px;
 }
 
 .ps-meta-label {
-    font-size: 13px;
-    color: #6B7280;
+    font-family: var(--primitive-font-heading, 'Archivo'), sans-serif;
+    font-size: 10.5px;
+    color: var(--primitive-ink-400, #6B7686);
     text-transform: uppercase;
-    letter-spacing: 0.05em;
-    font-weight: 500;
+    letter-spacing: 0.16em;
+    font-weight: 600;
 }
 
 .ps-model-badge {
-    font-size: 16px;
+    font-family: var(--primitive-font-mono, 'Space Mono', monospace);
+    font-size: 14px;
     font-weight: 500;
-    color: #111827;
-    background: none;
-    padding: 0;
-    border-radius: 0;
+    color: #ffffff;
+    background: var(--primitive-ink-950, #0C0F16);
+    padding: 5px 14px;
+    border-radius: 999px;
     display: inline-block;
+    width: fit-content;
 }
 
 .ps-price-amount {
+    font-family: var(--primitive-font-heading, 'Archivo'), sans-serif;
     font-size: 24px;
     font-weight: 700;
-    color: #111827;
+    color: var(--primitive-ink-950, #0C0F16);
     letter-spacing: -0.01em;
 }
 
-/* 规格列表 (统一紧凑格式) */
+/* --- B2B inquiry CTA card --- */
+.ps-cta-card {
+    padding: 24px 0;
+}
+
+.ps-cta-row {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+.ps-cta-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    border-radius: 999px;
+    padding: 15px 30px;
+    font-family: var(--primitive-font-heading, 'Archivo'), sans-serif;
+    font-size: 13.5px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    text-decoration: none;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.ps-cta-primary {
+    background: var(--primitive-ink-950, #0C0F16);
+    color: #ffffff;
+    box-shadow: 0 6px 18px rgba(12, 15, 22, 0.16);
+    flex: 1 1 auto;
+    min-width: 190px;
+}
+
+.ps-cta-primary:hover {
+    background: var(--primitive-blue-700, #0B3ED6);
+    color: #ffffff;
+    transform: translateY(-1px);
+    box-shadow: 0 10px 24px rgba(11, 62, 214, 0.28);
+}
+
+.ps-cta-wa {
+    background: #ffffff;
+    color: var(--primitive-ink-950, #0C0F16);
+    border: 1.5px solid var(--primitive-ink-200, #CDD3DF);
+}
+
+.ps-cta-wa:hover {
+    border-color: var(--primitive-ink-950, #0C0F16);
+    transform: translateY(-1px);
+    color: var(--primitive-ink-950, #0C0F16);
+}
+
+.ps-cta-copy {
+    width: 50px;
+    height: 50px;
+    flex: 0 0 50px;
+    border-radius: 999px;
+    border: 1.5px solid var(--primitive-ink-200, #CDD3DF);
+    background: #ffffff;
+    color: var(--primitive-ink-500, #5B6675);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.ps-cta-copy:hover {
+    border-color: var(--primitive-ink-950, #0C0F16);
+    color: var(--primitive-ink-950, #0C0F16);
+}
+
+.ps-cta-note {
+    margin: 14px 0 0;
+    font-size: 12.5px;
+    letter-spacing: 0.05em;
+    color: var(--primitive-ink-400, #6B7686);
+}
+
+/* --- Specs --- */
 .ps-card-title {
-    font-size: 18px;
-    font-weight: 600;
-    color: #111827;
-    margin: 0 0 20px 0;
-    border-left: none;
-    padding-left: 0;
-    letter-spacing: -0.01em;
+    font-family: var(--primitive-font-heading, 'Archivo'), sans-serif;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--primitive-ink-950, #0C0F16);
+    margin: 0 0 18px 0;
+    text-transform: uppercase;
+    letter-spacing: 0.16em;
 }
 
 .ps-specs-list {
@@ -1779,134 +1973,94 @@ body.ps-share-open #wpadminbar {
 
 .ps-spec-row {
     display: flex;
-    padding: 10px 0;
-    border-bottom: 1px dashed #E5E7EB;
+    gap: 24px;
+    padding: 13px 0;
+    border-bottom: 1px solid #EEF0F4;
     font-size: 15px;
-    line-height: 1.5;
+    line-height: 1.55;
 }
 
 .ps-spec-row:last-child {
     border-bottom: none;
-    padding-bottom: 0;
 }
 
 .ps-spec-key {
-    color: #6B7280;
-    width: 40%;
+    color: var(--primitive-ink-400, #6B7686);
+    width: 38%;
     flex-shrink: 0;
+    font-size: 13.5px;
+    padding-top: 1px;
 }
 
 .ps-spec-val {
-    color: #111827;
-    width: 60%;
+    color: var(--primitive-ink-900, #10131A);
     font-weight: 500;
+    flex: 1;
     word-break: break-word;
 }
 
-/* 变体尺寸网格 */
+/* --- Size variants --- */
 .ps-variants-grid {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 10px;
 }
 
 .ps-variant-box {
-    background: #F3F4F6;
-    border: 1px solid transparent;
-    border-radius: 8px;
-    padding: 12px 16px;
+    background: #F7F8FA;
+    border: 1px solid #EEF0F4;
+    border-radius: 12px;
+    padding: 14px 12px;
     text-align: center;
-    transition: all 0.2s;
+    transition: border-color 0.2s ease, background 0.2s ease;
 }
 
 .ps-variant-box:hover {
-    background: #E5E7EB;
+    background: #ffffff;
+    border-color: var(--primitive-ink-200, #CDD3DF);
 }
 
 .ps-variant-label {
-    font-size: 12px;
-    color: #6B7280;
-    margin-bottom: 2px;
+    font-family: var(--primitive-font-heading, 'Archivo'), sans-serif;
+    font-size: 10.5px;
+    color: var(--primitive-ink-400, #6B7686);
+    margin-bottom: 4px;
     text-transform: uppercase;
-    letter-spacing: 0.05em;
-    font-weight: 500;
+    letter-spacing: 0.12em;
+    font-weight: 600;
 }
 
 .ps-variant-val {
-    font-size: 15px;
-    font-weight: 500;
-    color: #111827;
+    font-family: var(--primitive-font-heading, 'Archivo'), sans-serif;
+    font-size: 14.5px;
+    font-weight: 600;
+    color: var(--primitive-ink-900, #10131A);
 }
 
-/* 详情区域 */
+/* --- Details --- */
 .ps-single-desc img {
     max-width: 100%;
     height: auto;
-    border-radius: 8px;
-    margin: 10px 0;
+    border-radius: 14px;
+    margin: 12px 0;
 }
 
 .ps-single-desc p {
     font-size: 16px;
-    color: #374151;
-    line-height: 1.7;
+    color: var(--primitive-ink-700, #3A3F4A);
+    line-height: 1.75;
 }
 
-/* 底部固定分享栏 */
-.ps-single-bottom-bar {
-    position: fixed;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    background: rgba(255, 255, 255, 0.9);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
-    padding: 16px 24px;
-    box-shadow: 0 -1px 0 rgba(0, 0, 0, 0.05), 0 -4px 16px rgba(0, 0, 0, 0.02);
-    display: flex;
-    justify-content: center;
-    z-index: 99;
-}
-
-.ps-bottom-btn {
-    background: #111827;
-    color: #fff;
-    border: none;
-    border-radius: 9999px;
-    padding: 14px 32px;
-    font-size: 16px;
-    font-weight: 600;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    cursor: pointer;
-    width: 100%;
-    max-width: 400px;
-    justify-content: center;
-    transition: transform 0.2s cubic-bezier(0.165, 0.84, 0.44, 1), box-shadow 0.2s;
-    box-shadow: 0 4px 12px rgba(17, 24, 39, 0.15);
-}
-
-.ps-bottom-btn:hover {
-    box-shadow: 0 6px 16px rgba(17, 24, 39, 0.2);
-    transform: translateY(-1px);
-}
-
-.ps-bottom-btn:active {
-    transform: scale(0.98);
-    box-shadow: 0 2px 8px rgba(17, 24, 39, 0.1);
-}
-
-/* Toast */
+/* --- Toast --- */
 #ps-global-toast {
     position: fixed;
     bottom: 80px;
     left: 50%;
     transform: translateX(-50%);
-    background: rgba(0, 0, 0, 0.8);
-    color: white;
+    background: rgba(12, 15, 22, 0.88);
+    color: #ffffff;
     padding: 10px 24px;
-    border-radius: 20px;
+    border-radius: 999px;
     font-size: 14px;
     z-index: 1000000;
     opacity: 0;
@@ -1918,14 +2072,126 @@ body.ps-share-open #wpadminbar {
     opacity: 1;
 }
 
-/* 如果主题或 Elementor 加载了默认的样式，强制隐藏它们以防破局 */
-body.single-ps_item.elementor-page .elementor-section-wrap {
-    display: none;
+/* --- Mobile --- */
+@media (max-width: 960px) {
+    .ps-single-product-wrapper {
+        padding: 14px 16px 72px;
+    }
+
+    .ps-gitem {
+        border-radius: 14px;
+    }
+
+    .ps-single-product-wrapper .ps-single-title {
+        font-size: 24px;
+    }
+
+    .ps-cta-primary {
+        width: 100%;
+        flex: 1 1 100%;
+        min-width: 0;
+    }
+
+    .ps-cta-wa {
+        flex: 1 1 auto;
+    }
+
+    .ps-cta-copy {
+        width: 52px;
+        height: 52px;
+        flex: 0 0 52px;
+    }
+
+    .ps-spec-row {
+        font-size: 14.5px;
+    }
+
+    .ps-spec-key {
+        width: 42%;
+    }
 }
 
-/* 让这块 wrapper 独立出来 */
-body.single-ps_item .site-content,
-body.single-ps_item .content-area {
-    padding: 0 !important;
-    margin: 0 !important;
+/* =========================================================================
+   Fix #31 (2026-08-15): 弹窗信息栏文字贴边修复
+   弹窗信息栏复用 .ps-single-content 类；v3.6.1 单页改版加的基类规则
+   (.ps-single-content { padding: 8px 0 0; display: flex }) 排在弹窗
+   .ps-modal-info { padding: 30px } 之后且特异性相同，把桌面端弹窗的
+   左右内边距覆盖成 0，导致文字全部贴着弹窗边缘（RU/EN 全语言中招）。
+   用更高特异性恢复内边距与块级布局；移动端 ≤768px 有自己的 !important
+   规则，不受影响。
+   ========================================================================= */
+.ps-modal-layout .ps-modal-info {
+    display: block;
+    padding: 30px clamp(26px, 3vw, 38px) 36px;
+}
+
+
+/* =========================================================================
+   Fix #33 (2026-08-15): RTL 支持（阿拉伯语）— 镜像方向性硬编码；
+   flex/grid 流向由 <html dir="rtl"> 自动翻转。
+   ========================================================================= */
+body.rtl .ps-close {
+    right: auto;
+    left: 20px;
+}
+
+body.rtl .ps-share-sheet-close {
+    right: auto;
+    left: 20px;
+}
+
+body.rtl .ps-banner-share-btn {
+    margin-left: 0;
+    margin-right: 12px;
+}
+
+body.rtl .ps-product-count {
+    right: auto;
+    left: 40px;
+}
+
+body.rtl .ps-watermark {
+    right: auto;
+    left: 10px;
+}
+
+body.rtl .ps-variants-table th,
+body.rtl .ps-variants-table td {
+    text-align: right;
+}
+
+@media (max-width: 768px) {
+    body.rtl .ps-close {
+        right: auto;
+        left: 15px;
+    }
+}
+
+/* =============================================================================
+   v3.6.9 Hotfix (2026-09-03): cards show image + model only; fix tap dead zone
+   ============================================================================= */
+
+/* Card body: image + model only. JS/PHP no longer render the title, but cached
+   HTML (Seraphinite / load_more snapshots) may still contain it — hide it here. */
+.ps-card .ps-title,
+.ps-card .ps-price {
+    display: none !important;
+}
+
+/* The Quick View button sits inside a hover-only overlay that keeps
+   pointer-events:auto while the overlay itself is invisible (opacity:0). On
+   touch devices that invisible button floats over the middle of every card
+   image and swallows taps (iOS turns the first tap into hover only). The
+   button is purely decorative — clicks bubble to .ps-card which opens the
+   modal — so it must never intercept the tap. */
+.ps-view-btn {
+    pointer-events: none;
+}
+
+/* Touch devices have no hover: drop the Quick View overlay entirely.
+   Tapping anywhere on the card opens the modal (delegate on .ps-card). */
+@media (hover: none) and (pointer: coarse) {
+    .ps-card-overlay {
+        display: none !important;
+    }
 }

@@ -69,36 +69,130 @@ class PS_Settings
 
     public function register_settings()
     {
-        register_setting('ps_settings_group', 'ps_enable_watermark');
-        register_setting('ps_settings_group', 'ps_watermark_type'); // text, image
-        register_setting('ps_settings_group', 'ps_watermark_text');
-        register_setting('ps_settings_group', 'ps_watermark_image_id');
-        register_setting('ps_settings_group', 'ps_watermark_opacity'); // 0-100
-        register_setting('ps_settings_group', 'ps_watermark_size'); // 0-100
-        register_setting('ps_settings_group', 'ps_watermark_position'); // tl, tc, tr, ...
-        register_setting('ps_settings_group', 'ps_watermark_rotation'); // 0, 90, 45, -45
+        // Security (v3.6.8): every option now has an explicit sanitize callback,
+        // so no raw markup can be persisted via the settings form (defense in depth
+        // against CSRF/stored XSS even for multi-admin teams).
+        register_setting('ps_settings_group', 'ps_enable_watermark', [
+            'type' => 'integer', 'sanitize_callback' => 'absint', 'default' => 0,
+        ]);
+        register_setting('ps_settings_group', 'ps_watermark_type', [
+            'type' => 'string',
+            'sanitize_callback' => function ($v) {
+                return in_array($v, ['text', 'image'], true) ? $v : 'text';
+            },
+            'default' => 'text',
+        ]);
+        register_setting('ps_settings_group', 'ps_watermark_text', [
+            'type' => 'string', 'sanitize_callback' => 'sanitize_text_field', 'default' => '',
+        ]);
+        register_setting('ps_settings_group', 'ps_watermark_image_id', [
+            'type' => 'integer', 'sanitize_callback' => 'absint', 'default' => 0,
+        ]);
+        register_setting('ps_settings_group', 'ps_watermark_opacity', [
+            'type' => 'integer',
+            'sanitize_callback' => function ($v) {
+                return max(0, min(100, absint($v)));
+            },
+            'default' => 60,
+        ]);
+        register_setting('ps_settings_group', 'ps_watermark_size', [
+            'type' => 'integer',
+            'sanitize_callback' => function ($v) {
+                return max(0, min(100, absint($v)));
+            },
+            'default' => 20,
+        ]);
+        register_setting('ps_settings_group', 'ps_watermark_position', [
+            'type' => 'string',
+            'sanitize_callback' => function ($v) {
+                $allowed = ['tl', 'tc', 'tr', 'ml', 'mc', 'mr', 'bl', 'bc', 'br'];
+                return in_array($v, $allowed, true) ? $v : 'br';
+            },
+            'default' => 'br',
+        ]);
+        register_setting('ps_settings_group', 'ps_watermark_rotation', [
+            'type' => 'string',
+            'sanitize_callback' => function ($v) {
+                return in_array((string) $v, ['0', '45', '90', '-45'], true) ? (string) $v : '0';
+            },
+            'default' => '0',
+        ]);
 
         // Banner Settings
-        register_setting('ps_settings_group', 'ps_banner_image_id');
-        register_setting('ps_settings_group', 'ps_banner_title');
-        register_setting('ps_settings_group', 'ps_banner_desc');
-        register_setting('ps_settings_group', 'ps_banner_button_text');
-        register_setting('ps_settings_group', 'ps_banner_button_url');
-        register_setting('ps_settings_group', 'ps_banner_overlay_color');
-        register_setting('ps_settings_group', 'ps_primary_color');
-        register_setting('ps_settings_group', 'ps_button_text_color');
-        register_setting('ps_settings_group', 'ps_banner_title_color');
-        register_setting('ps_settings_group', 'ps_banner_desc_color');
-        register_setting('ps_settings_group', 'ps_banner_cta_scale');
-        register_setting('ps_settings_group', 'ps_banner_share_scale');
+        register_setting('ps_settings_group', 'ps_banner_image_id', [
+            'type' => 'integer', 'sanitize_callback' => 'absint', 'default' => 0,
+        ]);
+        register_setting('ps_settings_group', 'ps_banner_title', [
+            'type' => 'string', 'sanitize_callback' => 'sanitize_text_field', 'default' => '',
+        ]);
+        register_setting('ps_settings_group', 'ps_banner_desc', [
+            'type' => 'string', 'sanitize_callback' => 'sanitize_textarea_field', 'default' => '',
+        ]);
+        register_setting('ps_settings_group', 'ps_banner_button_text', [
+            'type' => 'string', 'sanitize_callback' => 'sanitize_text_field', 'default' => '',
+        ]);
+        register_setting('ps_settings_group', 'ps_banner_button_url', [
+            'type' => 'string', 'sanitize_callback' => 'esc_url_raw', 'default' => '',
+        ]);
+        foreach ([
+            'ps_banner_overlay_color',
+            'ps_primary_color',
+            'ps_button_text_color',
+            'ps_banner_title_color',
+            'ps_banner_desc_color',
+        ] as $color_option) {
+            register_setting('ps_settings_group', $color_option, [
+                'type' => 'string',
+                'sanitize_callback' => [__CLASS__, 'sanitize_color_value'],
+                'default' => '',
+            ]);
+        }
+        foreach (['ps_banner_cta_scale', 'ps_banner_share_scale'] as $scale_option) {
+            register_setting('ps_settings_group', $scale_option, [
+                'type' => 'number',
+                'sanitize_callback' => [__CLASS__, 'sanitize_scale_value'],
+                'default' => 1,
+            ]);
+        }
 
         // Card Display Settings
-        register_setting('ps_settings_group', 'ps_card_aspect_ratio');
+        register_setting('ps_settings_group', 'ps_card_aspect_ratio', [
+            'type' => 'string',
+            'sanitize_callback' => function ($v) {
+                $allowed = ['1/1', '3/4', '4/3', '16/9', '9/16', 'auto'];
+                return in_array($v, $allowed, true) ? $v : '3/4';
+            },
+            'default' => '3/4',
+        ]);
         register_setting('ps_settings_group', 'ps_api_allowed_origins', [
             'type' => 'string',
             'sanitize_callback' => 'sanitize_textarea_field',
             'default' => '',
         ]);
+    }
+
+    /**
+     * Security (v3.6.8): accept only #rgb / #rrggbb / rgba(r,g,b,a) color values.
+     */
+    public static function sanitize_color_value($value)
+    {
+        $value = trim((string) $value);
+        if (preg_match('/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/', $value)) {
+            return $value;
+        }
+        if (preg_match('/^rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*(,\s*(0|1|0?\.\d+)\s*)?\)$/', $value)) {
+            return $value;
+        }
+        return '';
+    }
+
+    /**
+     * Security (v3.6.8): clamp UI scale factors into 0.5 - 2.0.
+     */
+    public static function sanitize_scale_value($value)
+    {
+        $value = (float) $value;
+        return (string) max(0.5, min(2.0, $value));
     }
 
     public function ajax_flush_permalinks()
