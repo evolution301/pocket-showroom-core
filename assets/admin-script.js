@@ -141,8 +141,11 @@ jQuery(function ($) {
                 var thumbUrl = (attachment.sizes && attachment.sizes.thumbnail)
                     ? attachment.sizes.thumbnail.url
                     : attachment.url;
-                var template = '<div class="ps-gallery-item" data-id="' + attachment.id + '"><img src="' + thumbUrl + '"><span class="remove">×</span></div>';
-                $('#ps-add-images').before(template);
+                var $item = $('<div/>', { 'class': 'ps-gallery-item' })
+                    .attr('data-id', attachment.id)
+                    .append($('<img/>').attr('src', thumbUrl))
+                    .append($('<span/>', { 'class': 'remove' }).text('×'));
+                $('#ps-add-images').before($item);
             });
             updateGalleryIds();
         });
@@ -184,19 +187,46 @@ jQuery(function ($) {
     $('#ps-add-size').on('click', function (e) {
         e.preventDefault();
         var index = $('#ps-size-variants .ps-size-row').length;
-        var html = `
-            <div class="ps-size-row" style="display:flex; gap:10px; margin-bottom:10px;">
-                <input type="text" class="ps-input" name="_ps_size_variants[${index}][label]" placeholder="${ps_admin_vars.variant_name_placeholder}" style="flex:1;">
-                <input type="text" class="ps-input" name="_ps_size_variants[${index}][value]" placeholder="${ps_admin_vars.dimensions_placeholder}" style="flex:2;">
-                <label class="ps-switch" style="transform: scale(0.6); margin: 0 5px; align-self:center;">
-                    <input type="checkbox" name="_ps_size_variants[${index}][show]" value="1" checked>
-                    <span class="ps-slider round"></span>
-                </label>
-                <span class="dashicons dashicons-move ps-sort-handle" style="cursor:move; color:#ccc; align-self:center;"></span>
-                <button type="button" class="ps-remove-btn" style="color:red; background:none; border:none; cursor:pointer;">×</button>
-            </div>
-        `;
-        $('#ps-size-variants').append(html);
+        var $switchLabel = $('<label/>', { 'class': 'ps-switch' })
+            .css({ transform: 'scale(0.6)', margin: '0 5px', 'align-self': 'center' })
+            .append(
+                $('<input/>', {
+                    type: 'checkbox',
+                    name: '_ps_size_variants[' + index + '][show]',
+                    value: '1'
+                }).prop('checked', true)
+            )
+            .append($('<span/>', { 'class': 'ps-slider round' }));
+
+        var $row = $('<div/>', { 'class': 'ps-size-row' })
+            .css({ display: 'flex', gap: '10px', 'margin-bottom': '10px' })
+            .append(
+                $('<input/>', {
+                    type: 'text',
+                    'class': 'ps-input',
+                    name: '_ps_size_variants[' + index + '][label]',
+                    placeholder: ps_admin_vars.variant_name_placeholder
+                }).css('flex', '1')
+            )
+            .append(
+                $('<input/>', {
+                    type: 'text',
+                    'class': 'ps-input',
+                    name: '_ps_size_variants[' + index + '][value]',
+                    placeholder: ps_admin_vars.dimensions_placeholder
+                }).css('flex', '2')
+            )
+            .append($switchLabel)
+            .append(
+                $('<span/>', { 'class': 'dashicons dashicons-move ps-sort-handle' })
+                    .css({ cursor: 'move', color: '#ccc', 'align-self': 'center' })
+            )
+            .append(
+                $('<button/>', { type: 'button', 'class': 'ps-remove-btn' })
+                    .css({ color: 'red', background: 'none', border: 'none', cursor: 'pointer' })
+                    .text('×')
+            );
+        $('#ps-size-variants').append($row);
         updateSizeVariantIndices();
     });
 
@@ -231,20 +261,45 @@ jQuery(function ($) {
     // --- 动态规格行 (Dynamic Specifications) ---
     $('#ps-add-spec').on('click', function (e) {
         e.preventDefault();
-        var template = `
-            <div class="ps-spec-row">
-                <input type="text" name="_ps_dynamic_specs[key][]" class="ps-spec-key" placeholder="${ps_admin_vars.field_name_placeholder}" value="">
-                <input type="text" name="_ps_dynamic_specs[val][]" class="ps-spec-val" placeholder="${ps_admin_vars.value_placeholder}" value="">
-                <input type="hidden" name="_ps_dynamic_specs[show][]" class="ps-spec-show-val" value="1">
-                <label class="ps-switch" style="transform: scale(0.6); margin: 0 5px; align-self:center;">
-                    <input type="checkbox" class="ps-spec-show-cb" checked>
-                    <span class="ps-slider round"></span>
-                </label>
-                <span class="dashicons dashicons-move ps-sort-handle" style="cursor:move; color:#ccc; align-self:center;"></span>
-                <button type="button" class="ps-remove-btn">×</button>
-            </div>
-        `;
-        $('#ps-dynamic-specs').append(template);
+        var $switchLabel = $('<label/>', { 'class': 'ps-switch' })
+            .css({ transform: 'scale(0.6)', margin: '0 5px', 'align-self': 'center' })
+            .append($('<input/>', { type: 'checkbox', 'class': 'ps-spec-show-cb' }).prop('checked', true))
+            .append($('<span/>', { 'class': 'ps-slider round' }));
+
+        var $row = $('<div/>', { 'class': 'ps-spec-row' })
+            .append(
+                $('<input/>', {
+                    type: 'text',
+                    name: '_ps_dynamic_specs[key][]',
+                    'class': 'ps-spec-key',
+                    placeholder: ps_admin_vars.field_name_placeholder,
+                    value: ''
+                })
+            )
+            .append(
+                $('<input/>', {
+                    type: 'text',
+                    name: '_ps_dynamic_specs[val][]',
+                    'class': 'ps-spec-val',
+                    placeholder: ps_admin_vars.value_placeholder,
+                    value: ''
+                })
+            )
+            .append(
+                $('<input/>', {
+                    type: 'hidden',
+                    name: '_ps_dynamic_specs[show][]',
+                    'class': 'ps-spec-show-val',
+                    value: '1'
+                })
+            )
+            .append($switchLabel)
+            .append(
+                $('<span/>', { 'class': 'dashicons dashicons-move ps-sort-handle' })
+                    .css({ cursor: 'move', color: '#ccc', 'align-self': 'center' })
+            )
+            .append($('<button/>', { type: 'button', 'class': 'ps-remove-btn' }).text('×'));
+        $('#ps-dynamic-specs').append($row);
     });
 
     // 动态规格拖拽排序
@@ -273,44 +328,69 @@ jQuery(function ($) {
         var $wp_inline_edit = inlineEditPost.edit;
 
         /**
-         * 在 Quick Edit 区域渲染缩略图预览
+         * 在 Quick Edit 区域渲染缩略图预览（使用令牌与定序数组，避免同步/异步竞态）
          */
         function updateQEPreview($container, idsString) {
+            var token = (parseInt($container.data('psQeToken'), 10) || 0) + 1;
+            $container.data('psQeToken', token);
             $container.empty();
             if (!idsString) return;
 
-            var ids = idsString.split(',');
-            var displayIds = ids.slice(0, 5);
-            var remaining = ids.length - 5;
+            var ids = idsString.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+            if (!ids.length) return;
 
-            var html = '';
-            displayIds.forEach(function (id) {
+            var displayIds = ids.slice(0, 5);
+            var remaining = ids.length - displayIds.length;
+            var results = new Array(displayIds.length);
+            var pending = displayIds.length;
+
+            function renderAll() {
+                if ($container.data('psQeToken') !== token) return;
+                $container.empty();
+                results.forEach(function (url) {
+                    if (!url) return;
+                    $container.append(
+                        $('<img/>')
+                            .attr('src', url)
+                            .css({
+                                width: '30px',
+                                height: '30px',
+                                'object-fit': 'cover',
+                                'border-radius': '3px',
+                                border: '1px solid #ccc'
+                            })
+                    );
+                });
+                if (remaining > 0) {
+                    $container.append(
+                        $('<span/>')
+                            .css({ 'font-size': '12px', 'font-weight': 'bold', color: '#666', 'margin-left': '5px' })
+                            .text('+' + remaining)
+                    );
+                }
+            }
+
+            displayIds.forEach(function (id, idx) {
                 var attachment = wp.media.attachment(id);
+                function resolveUrl() {
+                    var sizes = attachment.get('sizes');
+                    return (sizes && sizes.thumbnail && sizes.thumbnail.url)
+                        ? sizes.thumbnail.url
+                        : (attachment.get('url') || '');
+                }
+
                 if (attachment.get('url')) {
-                    var url = attachment.get('sizes') && attachment.get('sizes').thumbnail
-                        ? attachment.get('sizes').thumbnail.url
-                        : attachment.get('url');
-                    html += '<img src="' + url + '" style="width:30px; height:30px; object-fit:cover; border-radius:3px; border:1px solid #ccc;"/>';
-                    if (displayIds.indexOf(id) === displayIds.length - 1) finishRender();
+                    results[idx] = resolveUrl();
+                    pending--;
+                    if (pending === 0) renderAll();
                 } else {
-                    attachment.fetch().done(function () {
-                        var url = attachment.get('sizes') && attachment.get('sizes').thumbnail
-                            ? attachment.get('sizes').thumbnail.url
-                            : attachment.get('url');
-                        $container.append('<img src="' + url + '" style="width:30px; height:30px; object-fit:cover; border-radius:3px; border:1px solid #ccc;"/>');
-                        if ($container.children('img').length === displayIds.length && remaining > 0) {
-                            $container.append('<span style="font-size:12px; font-weight:bold; color:#666; margin-left:5px;">+' + remaining + '</span>');
-                        }
+                    attachment.fetch().always(function () {
+                        results[idx] = resolveUrl();
+                        pending--;
+                        if (pending === 0) renderAll();
                     });
                 }
             });
-
-            function finishRender() {
-                $container.html(html);
-                if (remaining > 0) {
-                    $container.append('<span style="font-size:12px; font-weight:bold; color:#666; margin-left:5px;">+' + remaining + '</span>');
-                }
-            }
         }
 
         inlineEditPost.edit = function (id) {
@@ -451,8 +531,10 @@ jQuery(function ($) {
         bannerFrame.on('select', function () {
             var attachment = bannerFrame.state().get('selection').first().toJSON();
             $('#ps_banner_image_id').val(attachment.id);
-            $('.ps-image-preview-wrapper').html('<img src="' + attachment.url + '" style="max-width:100%;">');
-            $('#ps-live-preview-container').css('background-image', 'url(' + attachment.url + ')');
+            $('.ps-image-preview-wrapper').empty().append(
+                $('<img/>').attr('src', attachment.url).css('max-width', '100%')
+            );
+            $('#ps-live-preview-container').css('background-image', 'url("' + String(attachment.url).replace(/"/g, '%22') + '")');
             $('#ps_remove_banner_image').show();
         });
         bannerFrame.open();
@@ -462,8 +544,13 @@ jQuery(function ($) {
     $('#ps_remove_banner_image').on('click', function (e) {
         e.preventDefault();
         $('#ps_banner_image_id').val('');
-        $('.ps-image-preview-wrapper').html('<div class="ps-no-image">' + ps_admin_vars.no_image + '</div>');
-        $('#ps-live-preview-container').css('background-image', 'none');
+        $('.ps-image-preview-wrapper').empty().append(
+            $('<div/>', { 'class': 'ps-banner-img-empty' })
+                .append($('<span/>', { 'class': 'dashicons dashicons-camera-alt' }))
+                .append($('<p/>').text(ps_admin_vars.no_image))
+        );
+        $('#ps-live-preview-container').css('background-image', 'linear-gradient(135deg, #1f2937 0%, #374151 50%, #111827 100%)');
+        $(this).hide();
     });
 
     // --- 水印上传 ---
@@ -479,7 +566,9 @@ jQuery(function ($) {
         wmUploader.on('select', function () {
             var attachment = wmUploader.state().get('selection').first().toJSON();
             $('#ps_watermark_image_id').val(attachment.id);
-            $('#ps-watermark-image-preview').html('<img src="' + attachment.url + '" style="max-width:100px;">');
+            $('#ps-watermark-image-preview').empty().append(
+                $('<img/>').attr('src', attachment.url).css({ 'max-width': '100px', 'border-radius': '4px' })
+            );
             $('#ps-remove-watermark').show();
             updateWatermarkPreview();
         });
@@ -501,28 +590,39 @@ jQuery(function ($) {
         var type = $('input[name="ps_watermark_type"]:checked').val();
         var text = $('#ps_watermark_text').val();
         var opacity = $('#ps_watermark_opacity').val();
-        var size = $('#ps_watermark_size').val();
+        var size = Number($('#ps_watermark_size').val()) || 20;
         var position = $('input[name="ps_watermark_position"]:checked').val();
+        if (position === 'mc') { position = 'c'; }
         var rotation = $('#ps_watermark_rotation').val();
 
         $('#ps-opacity-val').text(opacity);
         $('#ps-size-val').text(size);
+
+        var $canvas = $('#ps-preview-canvas');
+        var canvasH = ($canvas.length && $canvas.innerHeight()) ? $canvas.innerHeight() : 65;
+        var canvasW = ($canvas.length && $canvas.innerWidth()) ? $canvas.innerWidth() : 260;
 
         if (type === 'text') {
             $('.ps-type-text').show();
             $('.ps-type-image').hide();
             $('#ps-watermark-layer .ps-wm-text').text(text).show();
             $('#ps-watermark-layer .ps-wm-image').hide();
-            var fontSize = Math.max(12, (size * 5));
+            // 按预览框高度等比缩放字号，避免 size*5 撑爆 65px 预览画布
+            var maxFont = Math.min(48, Math.max(18, Math.round(canvasH * 0.55)));
+            var fontSize = Math.max(10, Math.min(maxFont, Math.round(10 + (size / 100) * (maxFont - 10))));
             $('#ps-watermark-layer .ps-wm-text').css('font-size', fontSize + 'px');
         } else {
             $('.ps-type-text').hide();
             $('.ps-type-image').show();
             var imgUrl = $('#ps-watermark-image-preview img').attr('src');
             if (imgUrl) {
-                $('#ps-watermark-layer .ps-wm-image').attr('src', imgUrl).show();
+                var imgWidth = Math.max(20, Math.min(Math.round(canvasW * 0.6), Math.round(size * 1.5)));
+                $('#ps-watermark-layer .ps-wm-image').attr('src', imgUrl).show().css({
+                    width: imgWidth + 'px',
+                    'max-height': Math.round(canvasH * 0.85) + 'px',
+                    'object-fit': 'contain'
+                });
                 $('#ps-watermark-layer .ps-wm-text').hide();
-                $('#ps-watermark-layer .ps-wm-image').css('width', (size * 3) + 'px');
             } else {
                 $('#ps-watermark-layer .ps-wm-image').hide().attr('src', '');
                 $('#ps-watermark-layer .ps-wm-text').text(ps_admin_vars.no_image_parens).show();
@@ -694,28 +794,34 @@ jQuery(function ($) {
          */
         function updateUI(skipInputUpdate) {
             var rgb = PS_ColorUtils.hsvToRgb(h, s, v);
-            var rgbaStr = 'rgba(' + rgb.r + ', ' + rgb.g + ', ' + rgb.b + ', ' + a.toFixed(2) + ')';
+            var clampedAlpha = Math.max(0, Math.min(1, a));
+            var isOpaque = clampedAlpha >= 1 || Math.round(clampedAlpha * 100) >= 100;
+            var hexStr = PS_ColorUtils.rgbToHex(rgb.r, rgb.g, rgb.b);
+            var alphaStr = Number(clampedAlpha.toFixed(2)).toString();
+            var rgbaStr = 'rgba(' + rgb.r + ', ' + rgb.g + ', ' + rgb.b + ', ' + alphaStr + ')';
+            // P0-1: alpha >= 1 时始终写入 #rrggbb，绝不写入 rgba(..., 1.00)
+            var saveStr = isOpaque ? hexStr : rgbaStr;
 
-            $hiddenInput.val(rgbaStr).trigger('change');
-            $triggerInner.css('background-color', rgbaStr);
+            $hiddenInput.val(saveStr).trigger('change');
+            $triggerInner.css('background-color', saveStr);
 
             var baseRgb = PS_ColorUtils.hsvToRgb(h, 100, 100);
             $sat.css('background-color', 'rgb(' + baseRgb.r + ',' + baseRgb.g + ',' + baseRgb.b + ')');
             $cursor.css({ left: s + '%', top: (100 - v) + '%' });
             $hueHandle.css('top', (h * 100) + '%');
-            $alphaHandle.css('top', (100 - (a * 100)) + '%');
+            $alphaHandle.css('top', (100 - (clampedAlpha * 100)) + '%');
             $alphaGradient.css('background', 'linear-gradient(to bottom, rgba(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ', 1) 0%, rgba(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ', 0) 100%)');
 
             if (!skipInputUpdate) {
-                $input.val(a >= 1 ? PS_ColorUtils.rgbToHex(rgb.r, rgb.g, rgb.b) : rgbaStr);
+                $input.val(saveStr);
             }
 
             // 实时预览联动
-            if (inputId === 'ps_banner_overlay_color') { $('#ps-banner-overlay-layer').css('background-color', rgbaStr); }
-            else if (inputId === 'ps_primary_color') { $('.ps-preview-btn').css('background-color', rgbaStr); }
-            else if (inputId === 'ps_button_text_color') { $('.ps-preview-btn').css('color', rgbaStr); }
-            else if (inputId === 'ps_banner_title_color') { $('#ps-preview-banner-title').css('color', rgbaStr); }
-            else if (inputId === 'ps_banner_desc_color') { $('#ps-preview-banner-desc').css('color', rgbaStr); }
+            if (inputId === 'ps_banner_overlay_color') { $('#ps-banner-overlay-layer').css('background-color', saveStr); }
+            else if (inputId === 'ps_primary_color') { $('.ps-preview-btn').css('background-color', saveStr); }
+            else if (inputId === 'ps_button_text_color') { $('.ps-preview-btn').css('color', saveStr); }
+            else if (inputId === 'ps_banner_title_color') { $('#ps-preview-banner-title').css('color', saveStr); }
+            else if (inputId === 'ps_banner_desc_color') { $('#ps-preview-banner-desc').css('color', saveStr); }
         }
 
         // 读取已保存的初始值（支持 HEX 和 RGBA 两种格式）
@@ -724,8 +830,8 @@ jQuery(function ($) {
             if (initVal.indexOf('rgba') !== -1 || initVal.indexOf('rgb') !== -1) {
                 var parts = initVal.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
                 if (parts) {
-                    var r = parseInt(parts[1]), g = parseInt(parts[2]), b = parseInt(parts[3]);
-                    a = parts[4] ? parseFloat(parts[4]) : 1;
+                    var r = parseInt(parts[1], 10), g = parseInt(parts[2], 10), b = parseInt(parts[3], 10);
+                    a = parts[4] !== undefined ? parseFloat(parts[4]) : 1;
                     var hsv = PS_ColorUtils.rgbToHsv(r, g, b);
                     h = hsv.h; s = hsv.s; v = hsv.v;
                 }
@@ -791,8 +897,8 @@ jQuery(function ($) {
             if (val.indexOf('rgba') !== -1 || val.indexOf('rgb') !== -1) {
                 var parts = val.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
                 if (parts) {
-                    var r = parseInt(parts[1]), g = parseInt(parts[2]), b = parseInt(parts[3]);
-                    a = parts[4] ? parseFloat(parts[4]) : 1;
+                    var r = parseInt(parts[1], 10), g = parseInt(parts[2], 10), b = parseInt(parts[3], 10);
+                    a = parts[4] !== undefined ? parseFloat(parts[4]) : 1;
                     var hsv = PS_ColorUtils.rgbToHsv(r, g, b);
                     h = hsv.h; s = hsv.s; v = hsv.v;
                     updateUI(true);

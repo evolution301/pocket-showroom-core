@@ -3,12 +3,15 @@ node_modules/
 vendor/
 .phpunit.cache/
 
-# IDE
+# IDE & Agent Harness
 .idea/
 .vscode/
 .qoder/
 *.swp
 *.swo
+
+# Mini Program local private config
+pocket-showroom-miniapp/project.private.config.json
 
 # OS
 .DS_Store
@@ -16,10 +19,12 @@ Thumbs.db
 Desktop.ini
 
 # Build artifacts
+dist/
 *.zip
 *.tar.gz
 
 # Logs
+debug.log
 *.log
 
 # Temporary files

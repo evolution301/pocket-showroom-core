@@ -120,9 +120,13 @@ defined('ABSPATH') || exit;
                         if (!empty($gallery_ids)) {
                             $ids = explode(',', $gallery_ids);
                             foreach ($ids as $id) {
-                                $img = wp_get_attachment_image_src($id, 'thumbnail');
+                                $att_id = (int) trim($id);
+                                if ($att_id <= 0) {
+                                    continue;
+                                }
+                                $img = wp_get_attachment_image_src($att_id, 'thumbnail');
                                 if ($img) {
-                                    echo '<div class="ps-gallery-item" data-id="' . esc_attr($id) . '"><img src="' . esc_url($img[0]) . '"><span class="remove">×</span></div>';
+                                    echo '<div class="ps-gallery-item" data-id="' . esc_attr((string) $att_id) . '"><img src="' . esc_url($img[0]) . '"><span class="remove">×</span></div>';
                                 }
                             }
                         }
@@ -377,12 +381,16 @@ defined('ABSPATH') || exit;
                             $taxonomy = 'ps_category';
                             $terms = get_terms(['taxonomy' => $taxonomy, 'hide_empty' => false]);
                             $post_terms = wp_get_post_terms($post->ID, $taxonomy, ['fields' => 'ids']);
+                            if (is_wp_error($post_terms) || !is_array($post_terms)) {
+                                $post_terms = [];
+                            }
+                            $post_term_ids = array_map('intval', $post_terms);
 
                             if (!empty($terms) && !is_wp_error($terms)) {
                                 foreach ($terms as $term) {
-                                    $checked = in_array($term->term_id, $post_terms) ? 'checked' : '';
+                                    $checked = in_array((int) $term->term_id, $post_term_ids, true) ? 'checked' : '';
                                     echo '<label style="display:block; margin-bottom:5px;">';
-                                    echo '<input type="checkbox" name="tax_input[' . $taxonomy . '][]" value="' . esc_attr($term->term_id) . '" ' . $checked . '> ' . esc_html($term->name);
+                                    echo '<input type="checkbox" name="tax_input[' . esc_attr($taxonomy) . '][]" value="' . esc_attr((string) $term->term_id) . '" ' . $checked . '> ' . esc_html($term->name);
                                     echo '</label>';
                                 }
                             } else {
@@ -437,11 +445,6 @@ defined('ABSPATH') || exit;
         // Sync Preview Button
         $('.ps-preview-trigger').on('click', function () {
             $('#post-preview').click();
-        });
-
-        // Bulk Upload Trigger
-        $('#ps-bulk-upload-btn').on('click', function () {
-            $('#ps-add-images').click();
         });
     });
 </script>

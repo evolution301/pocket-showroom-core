@@ -112,28 +112,44 @@
         };
     }
 
-    /* Fade helper replacing jQuery fadeIn/fadeOut (no animation plugin needed) */
+    /* Fade helper replacing jQuery fadeIn/fadeOut (按元素追踪定时器，防止快速开关竞态) */
+    function clearFadeTimer(el) {
+        if (el && el._psFadeTimer) {
+            clearTimeout(el._psFadeTimer);
+            el._psFadeTimer = null;
+        }
+    }
+
     function fadeIn(el, ms) {
         if (!el) { return; }
+        clearFadeTimer(el);
+        var duration = ms || 200;
         el.style.transition = 'none';
         el.style.opacity = '0';
         el.style.display = 'block';
         /* force reflow so the transition below actually runs */
         void el.offsetWidth;
-        el.style.transition = 'opacity ' + (ms || 200) + 'ms ease';
+        el.style.transition = 'opacity ' + duration + 'ms ease';
         el.style.opacity = '1';
+        el._psFadeTimer = setTimeout(function () {
+            el._psFadeTimer = null;
+            el.style.transition = '';
+        }, duration);
     }
 
     function fadeOut(el, ms, done) {
         if (!el) { return; }
-        el.style.transition = 'opacity ' + (ms || 300) + 'ms ease';
+        clearFadeTimer(el);
+        var duration = ms || 300;
+        el.style.transition = 'opacity ' + duration + 'ms ease';
         el.style.opacity = '0';
-        setTimeout(function () {
+        el._psFadeTimer = setTimeout(function () {
+            el._psFadeTimer = null;
             el.style.display = 'none';
             el.style.transition = 'none';
             el.style.opacity = '';
             if (done) { done(); }
-        }, ms || 300);
+        }, duration);
     }
 
     /* ------------------------------------------------------------------ *
@@ -208,17 +224,33 @@
      * PRODUCT MODAL
      * ------------------------------------------------------------------ */
 
+    var modalReqSeq = 0;
+    var modalLastFocused = null;
+
     function openModal(postId) {
         var modal = $('#ps-modal');
         var body = $('#ps-modal-body');
         if (!modal || !body) { return; }
         if (isVisible(modal)) { return; }   /* idempotent (touch + click can co-fire) */
 
+        modalLastFocused = document.activeElement || null;
+        modal.setAttribute('role', 'dialog');
+        modal.setAttribute('aria-modal', 'true');
+
         fadeIn(modal, 200);
         addClass(document.body, 'ps-modal-open');
         body.innerHTML = '<div class="ps-loader">' + psI18n('modal_loading', 'Loading...') + '</div>';
 
+        var closeBtn = $('.ps-close', modal);
+        if (closeBtn) {
+            if (!closeBtn.hasAttribute('tabindex')) { closeBtn.setAttribute('tabindex', '0'); }
+            try { closeBtn.focus(); } catch (err) { /* noop */ }
+        }
+
+        var reqId = ++modalReqSeq;
+
         ajax('ps_get_product_modal', { post_id: postId }).then(function (r) {
+            if (reqId !== modalReqSeq || !isVisible(modal)) { return; }
             /* PHP handler echoes raw HTML via wp_die(), not JSON */
             if (r.text && r.text.trim().length > 0 && !nonceRejected(r)) {
                 body.innerHTML = r.text;
@@ -226,6 +258,7 @@
                 body.innerHTML = '<p>' + psI18n('modal_error', 'Error loading details.') + '</p>';
             }
         }).catch(function (err) {
+            if (reqId !== modalReqSeq || !isVisible(modal)) { return; }
             var msg = (err && err.kind === 'timeout')
                 ? psI18n('timeout_error', 'Request timed out, please try again.')
                 : psI18n('network_error', 'Network error, please try again.');
@@ -234,8 +267,13 @@
     }
 
     function closeProductModal() {
+        modalReqSeq++;
         fadeOut($('#ps-modal'), 200);
         removeClass(document.body, 'ps-modal-open');
+        if (modalLastFocused && typeof modalLastFocused.focus === 'function' && document.body.contains(modalLastFocused)) {
+            try { modalLastFocused.focus(); } catch (err) { /* noop */ }
+        }
+        modalLastFocused = null;
     }
 
     /* Card click → lightbox. Delegated so AJAX-appended cards work too. */
@@ -245,11 +283,20 @@
         openModal(card.getAttribute('data-id'));
     });
 
-    /* Keyboard accessibility: cards behave like buttons. */
+    /* Keyboard accessibility: cards behave like buttons (ignore nested share button). */
     on(document, 'keydown', '.ps-card', function (e, card) {
+        if (e.target && e.target.closest && e.target.closest('.ps-share-btn')) { return; }
         if (e.key === 'Enter' || e.key === ' ' || e.keyCode === 13 || e.keyCode === 32) {
             e.preventDefault();
             openModal(card.getAttribute('data-id'));
+        }
+    });
+
+    /* Keyboard accessibility for modal close control */
+    on(document, 'keydown', '.ps-close', function (e) {
+        if (e.key === 'Enter' || e.key === ' ' || e.keyCode === 13 || e.keyCode === 32) {
+            e.preventDefault();
+            closeProductModal();
         }
     });
 
@@ -288,23 +335,56 @@
      * SEARCH (client side) + CATEGORY FILTER
      * ------------------------------------------------------------------ */
 
+    var filterReqSeq = 0;
+    var savedFilterCat = 'all';
     var searchInput = $('#ps-search');
     if (searchInput) {
-        searchInput.addEventListener('keyup', debounce(function () {
-            var value = (searchInput.value || '').toLowerCase();
+        searchInput.addEventListener('input', debounce(function () {
+            var value = (searchInput.value || '').trim().toLowerCase();
             $$('.ps-gallery-grid .ps-card').forEach(function (card) {
-                var match = (card.textContent || '').toLowerCase().indexOf(value) > -1;
+                var haystack = (card.getAttribute('data-search') || card.textContent || '').toLowerCase();
+                var match = value.length === 0 || haystack.indexOf(value) > -1;
                 card.style.display = match ? '' : 'none';
             });
             if (value.length > 0) {
+                var currentActive = $('.ps-filter-btn.active');
+                if (currentActive) {
+                    savedFilterCat = currentActive.getAttribute('data-cat') || 'all';
+                }
                 $$('.ps-filter-btn').forEach(function (b) { removeClass(b, 'active'); });
+            } else {
+                if (!$('.ps-filter-btn.active')) {
+                    var targetBtn = null;
+                    $$('.ps-filter-btn').forEach(function (b) {
+                        if (!targetBtn && (b.getAttribute('data-cat') || 'all') === savedFilterCat) {
+                            targetBtn = b;
+                        }
+                    });
+                    if (!targetBtn) {
+                        targetBtn = $('.ps-filter-btn[data-cat="all"]') || $('.ps-filter-btn');
+                    }
+                    if (targetBtn) { addClass(targetBtn, 'active'); }
+                }
             }
-        }, 300));
+        }, 250));
+    }
+
+    function getGalleryMeta(wrap) {
+        var container = $('.ps-gallery-container');
+        var perPageRaw = (wrap && wrap.getAttribute('data-per-page')) ||
+            (container && container.getAttribute('data-per-page')) || '20';
+        var baseCat = (wrap && wrap.getAttribute('data-category')) ||
+            (container && container.getAttribute('data-category')) || 'all';
+        return {
+            perPage: parseInt(perPageRaw, 10) || 20,
+            baseCat: baseCat
+        };
     }
 
     on(document, 'click', '.ps-filter-btn', function (e, btn) {
         e.preventDefault();
         var cat = btn.getAttribute('data-cat') || 'all';
+        savedFilterCat = cat;
 
         $$('.ps-filter-btn').forEach(function (b) { removeClass(b, 'active'); });
         addClass(btn, 'active');
@@ -312,8 +392,8 @@
         /* Keep the filter bar in view on desktop after filtering. */
         var filterBar = $('.ps-gallery-filters');
         if (filterBar && window.innerWidth >= 768) {
-            var filterTop = filterBar.getBoundingClientRect().top + window.pageYOffset - 70;
-            if (window.pageYOffset > filterTop) {
+            var filterTop = filterBar.getBoundingClientRect().top + window.scrollY - 70;
+            if (window.scrollY > filterTop) {
                 window.scrollTo({ top: filterTop, behavior: 'smooth' });
             }
         }
@@ -322,35 +402,46 @@
 
         var grid = $('.ps-gallery-grid');
         var wrap = $('#ps-load-more-wrap');
-        var perPage = wrap ? (parseInt(wrap.getAttribute('data-per-page'), 10) || 12) : 12;
+        var meta = getGalleryMeta(wrap);
         var loadMoreText = psI18n('load_more', 'Load More');
         if (!grid) { return; }
 
         grid.innerHTML = '<div class="ps-loader" style="grid-column: 1 / -1; margin: 40px auto; text-align: center;">' +
             psI18n('loading', 'Loading...') + '</div>';
-        if (wrap) { wrap.style.display = 'none'; }
+        if (wrap) {
+            clearFadeTimer(wrap);
+            wrap.style.display = 'none';
+        }
 
-        var baseCat = wrap ? (wrap.getAttribute('data-category') || 'all') : 'all';
+        var reqId = ++filterReqSeq;
 
         ajax('ps_load_more', {
             page: 1,
-            per_page: perPage,
-            category: (cat === 'all') ? baseCat : cat
+            per_page: meta.perPage,
+            category: (cat === 'all') ? meta.baseCat : cat
         }).then(function (r) {
+            if (reqId !== filterReqSeq) { return; }
             var res = parseJson(r);
-            if (res && res.success && res.data && res.data.html) {
+            if (!res || !res.success) {
+                grid.innerHTML = '<p style="grid-column: 1 / -1; text-align: center;">' +
+                    psI18n('error', 'Error loading products.') + '</p>';
+                return;
+            }
+            if (res.data && res.data.html && res.data.html.trim().length > 0) {
                 grid.innerHTML = res.data.html;
                 if (wrap) {
                     var maxPages = parseInt(res.data.max_pages, 10) || 1;
                     wrap.setAttribute('data-page', '1');
-                    wrap.setAttribute('data-max', maxPages);
-                    var btn = $('.ps-load-more-btn', wrap);
+                    wrap.setAttribute('data-max', String(maxPages));
+                    var loadBtn = $('.ps-load-more-btn', wrap);
                     if (maxPages > 1) {
+                        clearFadeTimer(wrap);
+                        wrap.style.opacity = '';
                         wrap.style.display = '';
-                        if (btn) {
-                            removeClass(btn, 'loading');
-                            btn.textContent = loadMoreText;
-                            btn.style.display = '';
+                        if (loadBtn) {
+                            removeClass(loadBtn, 'loading');
+                            loadBtn.textContent = loadMoreText;
+                            loadBtn.style.display = '';
                         }
                     } else {
                         wrap.style.display = 'none';
@@ -361,6 +452,7 @@
                     psI18n('no_results', 'No items found.') + '</p>';
             }
         }).catch(function () {
+            if (reqId !== filterReqSeq) { return; }
             grid.innerHTML = '<p style="grid-column: 1 / -1; text-align: center;">' +
                 psI18n('error', 'Error loading products.') + '</p>';
         });
@@ -387,9 +479,9 @@
             }
             var filterBar = $('.ps-gallery-filters');
             if (filterBar) {
-                var filterTop = filterBar.getBoundingClientRect().top + window.pageYOffset;
+                var filterTop = filterBar.getBoundingClientRect().top + window.scrollY;
                 var trigger = filterTop - 50;
-                if (window.pageYOffset > trigger) {
+                if (window.scrollY > trigger) {
                     if (!headerHidden) {
                         addClass(document.body, 'ps-hide-theme-header');
                         headerHidden = true;
@@ -416,28 +508,30 @@
         var grid = $('.ps-gallery-grid');
         if (!grid) { return; }
 
+        var meta = getGalleryMeta(wrap);
         var currentPage = parseInt(wrap.getAttribute('data-page'), 10) || 1;
         var maxPages = parseInt(wrap.getAttribute('data-max'), 10) || 1;
-        var perPage = parseInt(wrap.getAttribute('data-per-page'), 10) || 12;
         var nextPage = currentPage + 1;
         var loadMoreText = psI18n('load_more', 'Load More');
+        var seqAtStart = filterReqSeq;
 
         addClass(btn, 'loading');
         btn.textContent = psI18n('loading', 'Loading...');
 
         var activeCat = $('.ps-filter-btn.active');
         var cat = activeCat ? activeCat.getAttribute('data-cat') : '';
-        if (!cat || cat === 'all') { cat = wrap.getAttribute('data-category') || 'all'; }
+        if (!cat || cat === 'all') { cat = meta.baseCat; }
 
         ajax('ps_load_more', {
             page: nextPage,
-            per_page: perPage,
+            per_page: meta.perPage,
             category: cat
         }).then(function (r) {
+            if (seqAtStart !== filterReqSeq) { return; }
             var res = parseJson(r);
             if (res && res.success && res.data && res.data.html) {
                 grid.insertAdjacentHTML('beforeend', res.data.html);
-                wrap.setAttribute('data-page', nextPage);
+                wrap.setAttribute('data-page', String(nextPage));
                 if (nextPage >= maxPages) {
                     fadeOut(wrap, 300);
                 } else {
@@ -448,6 +542,7 @@
                 fadeOut(wrap, 300);
             }
         }).catch(function () {
+            if (seqAtStart !== filterReqSeq) { return; }
             removeClass(btn, 'loading');
             btn.textContent = loadMoreText;
         });
@@ -481,13 +576,35 @@
         removeClass(document.body, 'ps-share-open');
     }
 
+    var toastTimer = null;
+
     function showToast(message) {
-        var toast = $('#ps-toast');
+        var toast = $('#ps-toast') || $('#ps-global-toast');
         if (!toast) { return; }
+        if (toastTimer) {
+            clearTimeout(toastTimer);
+            toastTimer = null;
+        }
         toast.textContent = message;
         addClass(toast, 'show');
-        setTimeout(function () { removeClass(toast, 'show'); }, 2000);
+        toastTimer = setTimeout(function () {
+            removeClass(toast, 'show');
+            toastTimer = null;
+        }, 2000);
     }
+
+    /* Delegated share action handler for modal WhatsApp / WeChat buttons */
+    on(document, 'click', '[data-share-action]', function (e, btn) {
+        e.preventDefault();
+        var action = btn.getAttribute('data-share-action');
+        var url = btn.getAttribute('data-share-url') || window.location.href;
+        if (action === 'whatsapp') {
+            var title = btn.getAttribute('data-share-title') || '';
+            window.psShareWhatsApp(title, url);
+        } else if (action === 'wechat') {
+            window.psOpenWeChatQR(url);
+        }
+    });
 
     on(document, 'click', '.ps-share-btn', function (e, btn) {
         e.preventDefault();
@@ -525,7 +642,7 @@
         if (currentShareData.desc) {
             text = currentShareData.title + '\n' + currentShareData.desc + '\n' + currentShareData.url;
         }
-        window.open('https://api.whatsapp.com/send?text=' + encodeURIComponent(text), '_blank');
+        window.open('https://api.whatsapp.com/send?text=' + encodeURIComponent(text), '_blank', 'noopener,noreferrer');
         closeShareSheet();
     });
 
@@ -595,21 +712,39 @@
 
     function psFallbackCopy(text) {
         var ta = document.createElement('textarea');   /* textarea: iOS-safe */
-        ta.style.cssText = 'position:fixed;opacity:0;left:-9999px;';
+        ta.setAttribute('readonly', '');
+        ta.style.cssText = 'position:fixed;opacity:0;left:-9999px;top:0;';
         document.body.appendChild(ta);
         ta.value = text;
         ta.select();
+        try { ta.setSelectionRange(0, text.length); } catch (err) { /* noop */ }
         try { document.execCommand('copy'); } catch (err) { /* noop */ }
         document.body.removeChild(ta);
     }
 
     /* ------------------------------------------------------------------ *
-     * GLOBAL FUNCTIONS (called from inline onclick in the modal markup)
+     * GLOBAL FUNCTIONS (kept for backwards compat & single-product onclick)
      * ------------------------------------------------------------------ */
+
+    window.psCopyCurrentUrl = function () {
+        var url = window.location.href;
+        var notify = function () {
+            showToast(psI18n('link_copied', 'Link copied!'));
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(url).then(notify, function () {
+                psFallbackCopy(url);
+                notify();
+            });
+        } else {
+            psFallbackCopy(url);
+            notify();
+        }
+    };
 
     window.psShareWhatsApp = function (title, url) {
         window.open('https://api.whatsapp.com/send?text=' +
-            encodeURIComponent(title + '\n' + url), '_blank');
+            encodeURIComponent(title + '\n' + url), '_blank', 'noopener,noreferrer');
     };
 
     window.psOpenWeChatQR = function (url) {

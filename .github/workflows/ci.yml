@@ -1,0 +1,94 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  php74-lint:
+    name: PHP 7.4 Syntax Check
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 7.4
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '7.4'
+
+      - name: Lint all plugin PHP files
+        run: |
+          set -euo pipefail
+          find pocket-showroom-core.php uninstall.php includes templates -type f -name '*.php' -print0 | xargs -0 -n1 php -l
+
+  phpunit:
+    name: PHPUnit (PHP ${{ matrix.php-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php-version: ['8.2', '8.4']
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup PHP ${{ matrix.php-version }}
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php-version }}
+          extensions: gd, mbstring
+          tools: composer:v2
+
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Run tests
+        run: vendor/bin/phpunit --display-deprecations --display-warnings --display-notices
+
+  miniapp-json:
+    name: Validate Miniapp JSON
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Validate JSON files in pocket-showroom-miniapp/
+        run: |
+          python3 - <<'PY'
+          import json
+          import pathlib
+          import sys
+
+          root = pathlib.Path("pocket-showroom-miniapp")
+          files = sorted(
+              p for p in root.rglob("*.json")
+              if "node_modules" not in p.parts
+          )
+          if not files:
+              print("ERROR: No JSON files found in pocket-showroom-miniapp/", file=sys.stderr)
+              sys.exit(1)
+
+          errors = 0
+          for path in files:
+              try:
+                  with path.open("r", encoding="utf-8") as fh:
+                      json.load(fh)
+                  print(f"OK: {path.as_posix()}")
+              except Exception as exc:
+                  print(f"FAIL: {path.as_posix()}: {exc}", file=sys.stderr)
+                  errors += 1
+
+          if errors:
+              sys.exit(1)
+
+          print(f"Validated {len(files)} miniapp JSON files cleanly.")
+          PY

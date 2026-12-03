@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Pocket Showroom Core
  * Description: A modern B2B product catalog with CSV import, multi-image gallery, and interactive frontend.
- * Version:     3.7.4
+ * Version:     3.8.0
  * Author:      JOHN
  * Text Domain: pocket-showroom
  * Domain Path: /languages
@@ -15,7 +15,7 @@ if (!defined('ABSPATH')) {
 }
 
 // ─── Constants ────────────────────────────────────────────────────────────────
-define('PS_CORE_VERSION', '3.7.4');
+define('PS_CORE_VERSION', '3.8.0');
 define('PS_CORE_PATH', plugin_dir_path(__FILE__));
 define('PS_CORE_URL', plugin_dir_url(__FILE__));
 
@@ -82,13 +82,20 @@ ps_core_require_file('includes/class-plugin-updater.php');
 
 // ─── Bootstrap ────────────────────────────────────────────────────────────────
 /**
+ * 在 init 钩子加载插件多语言文本域，避免 WordPress 6.7+ 过早加载翻译触发提示。
+ */
+function ps_core_load_textdomain(): void
+{
+    load_plugin_textdomain('pocket-showroom', false, dirname(plugin_basename(__FILE__)) . '/languages');
+}
+add_action('init', 'ps_core_load_textdomain');
+
+/**
  * 初始化所有插件功能模块。
  * 挂载在 plugins_loaded，确保 WP 核心完全加载后再运行。
  */
 function ps_core_init_plugin(): void
 {
-    load_plugin_textdomain('pocket-showroom', false, dirname(plugin_basename(__FILE__)) . '/languages');
-
     if (class_exists('PS_CPT_Registry')) {
         PS_CPT_Registry::get_instance();
     }
@@ -141,8 +148,8 @@ add_action('plugins_loaded', 'ps_core_init_updater', 20);
  */
 function ps_core_action_links(array $links): array
 {
-    $settings_link = '<a href="' . admin_url('edit.php?post_type=ps_item&page=ps-settings') . '">' . __('Settings', 'pocket-showroom') . '</a>';
-    $add_new_link = '<a href="' . admin_url('post-new.php?post_type=ps_item') . '">' . __('Add New Item', 'pocket-showroom') . '</a>';
+    $settings_link = '<a href="' . esc_url(admin_url('edit.php?post_type=ps_item&page=ps-settings')) . '">' . esc_html__('Settings', 'pocket-showroom') . '</a>';
+    $add_new_link = '<a href="' . esc_url(admin_url('post-new.php?post_type=ps_item')) . '">' . esc_html__('Add New Item', 'pocket-showroom') . '</a>';
     array_unshift($links, $settings_link, $add_new_link);
     return $links;
 }

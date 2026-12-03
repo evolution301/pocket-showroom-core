@@ -9,32 +9,80 @@ permissions:
   contents: write
 
 jobs:
-  build:
+  php74-lint:
+    name: PHP 7.4 Syntax Check
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      - name: Setup PHP 7.4
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '7.4'
+
+      - name: Lint all plugin PHP files
+        run: |
+          set -euo pipefail
+          find pocket-showroom-core.php uninstall.php includes templates -type f -name '*.php' -print0 | xargs -0 -n1 php -l
+
+  build:
+    name: Test, Package & Release
+    needs: php74-lint
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 8.4
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: gd, mbstring
+          tools: composer:v2
+
       - name: Get version
         id: get_version
-        run: echo "VERSION=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
+        run: echo "VERSION=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
 
       - name: Install dependencies
-        run: composer install --prefer-dist --no-progress
+        run: composer install --no-interaction --prefer-dist --no-progress
 
       - name: Run tests
-        run: vendor/bin/phpunit
+        run: vendor/bin/phpunit --display-deprecations --display-warnings --display-notices
 
-      - name: Create ZIP package
+      - name: Create ZIP package (strict allowlist)
         run: |
-          mkdir pocket-showroom-core
-          rsync -av --exclude='pocket-showroom-core' --exclude='.git' --exclude='.github' --exclude='.gitignore' --exclude='release.ps1' ./ pocket-showroom-core/
-          zip -r pocket-showroom-core.zip pocket-showroom-core
+          set -euo pipefail
+          STAGE_DIR="dist/pocket-showroom-core"
+          rm -rf dist pocket-showroom-core.zip
+          mkdir -p "$STAGE_DIR"
+
+          for f in pocket-showroom-core.php uninstall.php readme.txt README.md LICENSE; do
+            test -f "$f"
+            cp "$f" "$STAGE_DIR/$f"
+          done
+
+          for d in includes templates assets languages; do
+            test -d "$d"
+            cp -R "$d" "$STAGE_DIR/$d"
+          done
+
+          find "$STAGE_DIR" \( -name '.DS_Store' -o -name 'Thumbs.db' -o -name 'Desktop.ini' \) -delete
+
+          (cd dist && zip -r ../pocket-showroom-core.zip pocket-showroom-core)
+
+          unzip -l pocket-showroom-core.zip
+          if unzip -Z1 pocket-showroom-core.zip | grep -Eq '(^|/)(vendor|tests|docs|pocket-showroom-miniapp|\.git|\.github|\.phpunit\.cache|\.qoder)(/|$)|(^|/)(composer\.json|composer\.lock|phpunit\.xml|AGENTS\.md|\.gitignore|debug-wp-install-critical\.md|debug\.log)$'; then
+            echo "ERROR: Forbidden non-runtime file leaked into release ZIP!" >&2
+            exit 1
+          fi
 
       - name: Create Release
         id: create_release
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v2
         with:
           files: pocket-showroom-core.zip
           name: Pocket Showroom Core ${{ steps.get_version.outputs.VERSION }}
@@ -42,8 +90,8 @@ jobs:
             ## Pocket Showroom Core ${{ steps.get_version.outputs.VERSION }}
 
             ### Installation
-            1. Download the ZIP file below
-            2. Upload to WordPress via Plugins → Add New → Upload Plugin
+            1. Download `pocket-showroom-core.zip` below
+            2. Upload to WordPress via **Plugins → Add New → Upload Plugin**
             3. Activate the plugin
 
             ### Changelog

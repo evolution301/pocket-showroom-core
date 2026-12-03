@@ -1,5 +1,23 @@
 <?php
 defined('ABSPATH') || exit;
+
+// 防御性读取：确保颜色选项空串回退、水印中心位置兼容 'mc'->'c'，以及 v3.8.0 新增选项安全初始化
+$ps_defaults = isset($defaults) && is_array($defaults) ? $defaults : (class_exists('PS_Settings') ? PS_Settings::get_defaults() : []);
+$banner_overlay_color = !empty($banner_overlay_color) ? (string) $banner_overlay_color : (string) ($ps_defaults['banner_overlay_color'] ?? 'rgba(0, 0, 0, 0.4)');
+$primary_color = !empty($primary_color) ? (string) $primary_color : (string) ($ps_defaults['primary_color'] ?? '#007cba');
+$button_text_color = !empty($button_text_color) ? (string) $button_text_color : (string) ($ps_defaults['button_text_color'] ?? '#ffffff');
+$banner_title_color = !empty($banner_title_color) ? (string) $banner_title_color : (string) ($ps_defaults['banner_title_color'] ?? '#ffffff');
+$banner_desc_color = !empty($banner_desc_color) ? (string) $banner_desc_color : (string) ($ps_defaults['banner_desc_color'] ?? '#e0e0e0');
+$position = ($position === 'mc') ? 'c' : (string) $position;
+
+$api_require_key = isset($api_require_key) ? (string) $api_require_key : (string) get_option('ps_api_require_key', (string) ($ps_defaults['api_require_key'] ?? '0'));
+$showroom_eyebrow = isset($showroom_eyebrow) ? (string) $showroom_eyebrow : (string) get_option('ps_showroom_eyebrow', (string) ($ps_defaults['showroom_eyebrow'] ?? ''));
+$inquiry_url = isset($inquiry_url) ? (string) $inquiry_url : (string) get_option('ps_inquiry_url', (string) ($ps_defaults['inquiry_url'] ?? '/contact/'));
+$whatsapp_url = isset($whatsapp_url) ? (string) $whatsapp_url : (string) get_option('ps_whatsapp_url', (string) ($ps_defaults['whatsapp_url'] ?? ''));
+$whatsapp_greeting = isset($whatsapp_greeting) ? (string) $whatsapp_greeting : (string) get_option('ps_whatsapp_greeting', (string) ($ps_defaults['whatsapp_greeting'] ?? 'Hi, I would like to inquire about:'));
+$cta_note = isset($cta_note) ? (string) $cta_note : (string) get_option('ps_cta_note', (string) ($ps_defaults['cta_note'] ?? ''));
+$archive_redirect_url = isset($archive_redirect_url) ? (string) $archive_redirect_url : (string) get_option('ps_archive_redirect_url', (string) ($ps_defaults['archive_redirect_url'] ?? '/pocket-showroom/'));
+$ps_api_key_value = (string) get_option('ps_api_key', '');
 ?>
 <div class="ps-settings-page wrap">
     <div class="ps-header">
@@ -71,15 +89,20 @@ defined('ABSPATH') || exit;
                         jQuery(document).ready(function ($) {
                             $('#ps-test-api-btn').click(function () {
                                 var $res = $('#ps-api-result');
-                                $res.show().html('Checking...');
+                                $res.show().text('<?php echo esc_js(__('Checking...', 'pocket-showroom')); ?>');
                                 $.ajax({
-                                    url: '<?php echo esc_url_raw(rest_url(PS_REST_API::API_NAMESPACE . '/ping')); ?>',
+                                    url: '<?php echo esc_js(esc_url_raw(rest_url(PS_REST_API::API_NAMESPACE . '/ping'))); ?>',
                                     method: 'GET',
                                     success: function (data) {
-                                        $res.html('<div style="color:green; font-weight:bold;">✅ Success! API is reachable.</div><pre style="background:#eee; padding:5px; margin-top:5px;">' + JSON.stringify(data) + '</pre>');
+                                        $res.empty()
+                                            .append($('<div/>').css({ color: 'green', 'font-weight': 'bold' }).text('✅ Success! API is reachable.'))
+                                            .append($('<pre/>').css({ background: '#eee', padding: '5px', 'margin-top': '5px', 'white-space': 'pre-wrap', 'word-break': 'break-word' }).text(JSON.stringify(data, null, 2)));
                                     },
                                     error: function (xhr, status, error) {
-                                        $res.html('<div style="color:red; font-weight:bold;">❌ Error: ' + status + ' ' + error + '</div><p>HTTP Status: ' + xhr.status + '</p><p>Response: ' + xhr.responseText + '</p>');
+                                        $res.empty()
+                                            .append($('<div/>').css({ color: 'red', 'font-weight': 'bold' }).text('❌ Error: ' + status + ' ' + error))
+                                            .append($('<p/>').text('HTTP Status: ' + xhr.status))
+                                            .append($('<p/>').text('Response: ' + (xhr.responseText || '')));
                                     }
                                 });
                             });
@@ -89,7 +112,23 @@ defined('ABSPATH') || exit;
 
                 <div
                     style="background:#fff; border:1px solid #ddd; padding:15px; border-radius:4px; margin-bottom:20px;">
-                    <p><strong>3. Allowed Origins:</strong></p>
+                    <p><strong>3. <?php _e('API Key Authentication:', 'pocket-showroom'); ?></strong></p>
+                    <input type="hidden" name="ps_api_require_key" value="0">
+                    <label style="display:inline-flex; align-items:center; gap:8px; font-weight:500;">
+                        <input type="checkbox" name="ps_api_require_key" value="1" <?php checked('1', $api_require_key); ?>>
+                        <?php _e('Require X-API-Key header on REST API endpoints', 'pocket-showroom'); ?>
+                    </label>
+                    <p class="description">
+                        <?php _e('Disabled by default for public catalog & Mini Program compatibility. Enable to require the API key below in the X-API-Key request header.', 'pocket-showroom'); ?>
+                    </p>
+                    <?php if ($ps_api_key_value !== ''): ?>
+                        <code style="background:#f0f0f1; padding:6px 8px; display:block; margin-top:8px; word-break:break-all;"><?php echo esc_html($ps_api_key_value); ?></code>
+                    <?php endif; ?>
+                </div>
+
+                <div
+                    style="background:#fff; border:1px solid #ddd; padding:15px; border-radius:4px; margin-bottom:20px;">
+                    <p><strong>4. Allowed Origins:</strong></p>
                     <p class="description">
                         <?php _e('Enter one allowed frontend origin per line. Leave empty to allow same-origin requests only.', 'pocket-showroom'); ?>
                     </p>
@@ -101,7 +140,7 @@ defined('ABSPATH') || exit;
 
                 <div
                     style="background:#fff; border:1px solid #ddd; padding:15px; border-radius:4px; margin-bottom:20px;">
-                    <p><strong>3. Flush Permalinks:</strong></p>
+                    <p><strong>5. Flush Permalinks:</strong></p>
                     <p class="description">
                         <?php _e('If you see a 404 error above, try flushing the permalinks.', 'pocket-showroom'); ?>
                     </p>
@@ -115,21 +154,25 @@ defined('ABSPATH') || exit;
                         jQuery(document).ready(function ($) {
                             $('#ps-flush-btn').click(function () {
                                 var $btn = $(this);
-                                $btn.prop('disabled', true).text('<?php _e('Flushing...', 'pocket-showroom'); ?>');
+                                $btn.prop('disabled', true).text('<?php echo esc_js(__('Flushing...', 'pocket-showroom')); ?>');
                                 $.post(ajaxurl, {
                                     action: 'ps_flush_permalinks',
-                                    nonce: '<?php echo wp_create_nonce('ps_flush_nonce'); ?>'
+                                    nonce: '<?php echo esc_js(wp_create_nonce('ps_flush_nonce')); ?>'
                                 }, function (res) {
                                     if (res.success) {
                                         $('#ps-flush-msg').css('color', 'green').text(res.data);
                                     } else {
                                         $('#ps-flush-msg').css('color', 'red').text('Error');
                                     }
-                                    $btn.prop('disabled', false).text('<?php _e('Flush Permalinks', 'pocket-showroom'); ?>');
+                                    $btn.prop('disabled', false).text('<?php echo esc_js(__('Flush Permalinks', 'pocket-showroom')); ?>');
                                 });
                             });
                         });
                     </script>
+                </div>
+
+                <div class="ps-banner-save-row">
+                    <?php submit_button(__('Save Changes', 'pocket-showroom'), 'primary ps-btn ps-btn-primary', 'submit', false, ['id' => 'ps-submit-tools']); ?>
                 </div>
             </div>
         </div>
@@ -174,17 +217,6 @@ defined('ABSPATH') || exit;
                         <?php _e('Control how many items show per page.', 'pocket-showroom'); ?>
                     </li>
                 </ul>
-
-                <hr style="margin:30px 0; border: 0; border-top: 1px solid #eee;">
-
-                <h3>
-                    <?php _e('How to display the Quote Cart Page', 'pocket-showroom'); ?>
-                </h3>
-                <p>
-                    <?php _e('To display the smart quotation cart where users can submit and generate a PDF invoice, use:', 'pocket-showroom'); ?>
-                </p>
-                <code
-                    style="background:#f0f0f1; padding:10px; display:block; margin:10px 0; font-size:14px; border-radius: 4px;">[ps_quote_cart]</code>
 
                 <hr style="margin:30px 0; border: 0; border-top: 1px solid #eee;">
 
@@ -419,7 +451,7 @@ defined('ABSPATH') || exit;
                     <span class="ps-banner-preview-label"><?php _e('Live Preview', 'pocket-showroom'); ?></span>
                 </div>
                 <div id="ps-live-preview-container"
-                    style="position:relative; width:100%; height:320px; background-size:cover; background-position:center; display:flex; align-items:center; justify-content:center; text-align:center; color:#fff; <?php echo $banner_image_url ? 'background-image:url(' . esc_url($banner_image_url) . ');' : 'background-image:url(' . PS_CORE_URL . 'assets/placeholder-furniture.jpg);'; ?>">
+                    style="position:relative; width:100%; height:320px; background-size:cover; background-position:center; display:flex; align-items:center; justify-content:center; text-align:center; color:#fff; <?php echo $banner_image_url ? 'background-image:url(' . esc_url($banner_image_url) . ');' : 'background-image:linear-gradient(135deg, #1f2937 0%, #374151 50%, #111827 100%);'; ?>">
                     <div id="ps-banner-overlay-layer"
                         style="position:absolute; top:0; left:0; right:0; bottom:0; background-color: <?php echo esc_attr($banner_overlay_color); ?>;">
                     </div>
@@ -459,9 +491,74 @@ defined('ABSPATH') || exit;
                 </div>
             </div>
 
+            <!-- Zone 4: Showroom Branding & Single Product CTA -->
+            <div class="ps-banner-card" style="margin-bottom: 20px;">
+                <div class="ps-banner-card-label">
+                    <span class="ps-banner-card-icon dashicons dashicons-megaphone"></span>
+                    <?php _e('Product Page Branding & CTA', 'pocket-showroom'); ?>
+                </div>
+
+                <div class="ps-banner-field-row">
+                    <div class="ps-banner-field">
+                        <label class="ps-banner-field-label" for="ps_showroom_eyebrow"><?php _e('Showroom Eyebrow Label', 'pocket-showroom'); ?></label>
+                        <input type="text" name="ps_showroom_eyebrow" id="ps_showroom_eyebrow"
+                            value="<?php echo esc_attr($showroom_eyebrow); ?>"
+                            class="ps-banner-input"
+                            placeholder="<?php esc_attr_e('e.g. BRAND SHOWROOM (leave empty to hide)', 'pocket-showroom'); ?>" />
+                        <p class="ps-banner-field-hint"><?php _e('Small uppercase label shown above the product title on single product pages.', 'pocket-showroom'); ?></p>
+                    </div>
+                    <div class="ps-banner-field">
+                        <label class="ps-banner-field-label" for="ps_inquiry_url"><?php _e('Inquiry / Quote URL', 'pocket-showroom'); ?></label>
+                        <input type="text" name="ps_inquiry_url" id="ps_inquiry_url"
+                            value="<?php echo esc_attr($inquiry_url); ?>"
+                            class="ps-banner-input"
+                            placeholder="/contact/" />
+                        <p class="ps-banner-field-hint"><?php _e('Relative path (e.g. /contact/) or full URL. Product model is appended as ?model=...', 'pocket-showroom'); ?></p>
+                    </div>
+                </div>
+
+                <div class="ps-banner-field-row">
+                    <div class="ps-banner-field">
+                        <label class="ps-banner-field-label" for="ps_whatsapp_url"><?php _e('WhatsApp CTA URL', 'pocket-showroom'); ?></label>
+                        <input type="text" name="ps_whatsapp_url" id="ps_whatsapp_url"
+                            value="<?php echo esc_attr($whatsapp_url); ?>"
+                            class="ps-banner-input"
+                            placeholder="https://wa.me/15551234567" />
+                        <p class="ps-banner-field-hint"><?php _e('Leave empty to hide the WhatsApp CTA button on single product pages.', 'pocket-showroom'); ?></p>
+                    </div>
+                    <div class="ps-banner-field">
+                        <label class="ps-banner-field-label" for="ps_whatsapp_greeting"><?php _e('WhatsApp Greeting Prefix', 'pocket-showroom'); ?></label>
+                        <input type="text" name="ps_whatsapp_greeting" id="ps_whatsapp_greeting"
+                            value="<?php echo esc_attr($whatsapp_greeting); ?>"
+                            class="ps-banner-input"
+                            placeholder="<?php esc_attr_e('Hi, I would like to inquire about:', 'pocket-showroom'); ?>" />
+                        <p class="ps-banner-field-hint"><?php _e('Pre-filled message prefix before the product title and link.', 'pocket-showroom'); ?></p>
+                    </div>
+                </div>
+
+                <div class="ps-banner-field-row">
+                    <div class="ps-banner-field">
+                        <label class="ps-banner-field-label" for="ps_cta_note"><?php _e('CTA Trust Note', 'pocket-showroom'); ?></label>
+                        <input type="text" name="ps_cta_note" id="ps_cta_note"
+                            value="<?php echo esc_attr($cta_note); ?>"
+                            class="ps-banner-input"
+                            placeholder="<?php esc_attr_e('e.g. Factory-direct OEM/ODM · Reply within 24h', 'pocket-showroom'); ?>" />
+                        <p class="ps-banner-field-hint"><?php _e('Short reassurance note under the CTA buttons. Leave empty to hide.', 'pocket-showroom'); ?></p>
+                    </div>
+                    <div class="ps-banner-field">
+                        <label class="ps-banner-field-label" for="ps_archive_redirect_url"><?php _e('Archive Redirect URL', 'pocket-showroom'); ?></label>
+                        <input type="text" name="ps_archive_redirect_url" id="ps_archive_redirect_url"
+                            value="<?php echo esc_attr($archive_redirect_url); ?>"
+                            class="ps-banner-input"
+                            placeholder="/pocket-showroom/" />
+                        <p class="ps-banner-field-hint"><?php _e('Redirects CPT archive requests to this page (301). Leave empty to disable.', 'pocket-showroom'); ?></p>
+                    </div>
+                </div>
+            </div>
+
             <!-- Save Button -->
             <div class="ps-banner-save-row">
-                <?php submit_button(__('Save Changes', 'pocket-showroom'), 'primary ps-btn ps-btn-primary', 'submit', false); ?>
+                <?php submit_button(__('Save Changes', 'pocket-showroom'), 'primary ps-btn ps-btn-primary', 'submit', false, ['id' => 'ps-submit-banner']); ?>
             </div>
             </div>
         </div>
@@ -542,7 +639,7 @@ defined('ABSPATH') || exit;
                     <div class="ps-form-group">
                         <label>
                             <?php _e('Opacity', 'pocket-showroom'); ?> (<span id="ps-opacity-val">
-                                <?php echo $opacity; ?>
+                                <?php echo esc_html((string) $opacity); ?>
                             </span>%)
                         </label>
                         <input type="range" name="ps_watermark_opacity" id="ps_watermark_opacity" min="0" max="100"
@@ -552,7 +649,7 @@ defined('ABSPATH') || exit;
                     <div class="ps-form-group">
                         <label>
                             <?php _e('Size', 'pocket-showroom'); ?> (<span id="ps-size-val">
-                                <?php echo $size; ?>
+                                <?php echo esc_html((string) $size); ?>
                             </span>%)
                         </label>
                         <input type="range" name="ps_watermark_size" id="ps_watermark_size" min="5" max="100"
@@ -602,9 +699,10 @@ defined('ABSPATH') || exit;
                                 'bc' => 'Bottom Center',
                                 'br' => 'Bottom Right'
                             ];
+                            $normalized_position = ($position === 'mc') ? 'c' : (string) $position;
                             foreach ($positions as $key => $label) {
-                                $checked = ($position === $key) ? 'checked' : '';
-                                echo '<label title="' . $label . '"><input type="radio" name="ps_watermark_position" value="' . $key . '" ' . $checked . '><span></span></label>';
+                                $checked = ($normalized_position === $key) ? 'checked' : '';
+                                echo '<label title="' . esc_attr($label) . '"><input type="radio" name="ps_watermark_position" value="' . esc_attr($key) . '" ' . $checked . '><span></span></label>';
                             }
                             ?>
                         </div>
@@ -615,19 +713,19 @@ defined('ABSPATH') || exit;
                             <?php _e('Rotation', 'pocket-showroom'); ?>
                         </label>
                         <select name="ps_watermark_rotation" id="ps_watermark_rotation" class="ps-input">
-                            <option value="0" <?php selected('0', $rotation); ?>>
+                            <option value="0" <?php selected('0', (string) $rotation); ?>>
                                 <?php _e('None (0°)', 'pocket-showroom'); ?>
                             </option>
-                            <option value="90" <?php selected('90', $rotation); ?>>
+                            <option value="90" <?php selected('90', (string) $rotation); ?>>
                                 <?php _e('90° Vertical', 'pocket-showroom'); ?>
                             </option>
-                            <option value="-90" <?php selected('-90', $rotation); ?>>
+                            <option value="-90" <?php selected('-90', (string) $rotation); ?>>
                                 <?php _e('-90° Vertical', 'pocket-showroom'); ?>
                             </option>
-                            <option value="45" <?php selected('45', $rotation); ?>>
+                            <option value="45" <?php selected('45', (string) $rotation); ?>>
                                 <?php _e('45° Diagonal', 'pocket-showroom'); ?>
                             </option>
-                            <option value="-45" <?php selected('-45', $rotation); ?>>
+                            <option value="-45" <?php selected('-45', (string) $rotation); ?>>
                                 <?php _e('-45° Diagonal', 'pocket-showroom'); ?>
                             </option>
                         </select>
@@ -635,7 +733,7 @@ defined('ABSPATH') || exit;
 
                     <!-- Move Submit Button Here -->
                     <div class="ps-form-group" style="margin-top: 30px;">
-                        <button type="submit" name="submit" id="submit" class="ps-btn ps-btn-primary"
+                        <button type="submit" name="submit" id="ps-submit-watermark" class="ps-btn ps-btn-primary"
                             style="width: 100%; justify-content: center; padding: 12px 0; font-size: 14px; letter-spacing: 0.5px;">
                             <span class="dashicons dashicons-saved" style="margin-right: 5px; margin-top: 2px;"></span>
                             <?php _e('Save Changes', 'pocket-showroom'); ?>

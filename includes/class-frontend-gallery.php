@@ -40,14 +40,79 @@ class PS_Frontend_Gallery
         add_action('save_post_ps_item', [$this, 'clear_last_updated_cache']);
         // Fix #28: Override the single product layout
         add_filter('the_content', [$this, 'render_single_product'], 99);
-        // Fix #29 (2026-08-15): CPT 存档页主题渲染为空壳 —— 301 到 /pocket-showroom/ 落地页
+        // P0-4 (v3.8.0): 服务端注入 ps-share-mode body class，替代 <head> 内脆弱的 document.body 脚本
+        add_filter('body_class', [$this, 'add_share_mode_body_class']);
+        // Fix #29 (2026-08-15): CPT 存档页主题渲染为空壳 —— 301 到可配置的展厅落地页
         add_action('template_redirect', [$this, 'redirect_archive_to_showroom']);
+    }
+
+    /**
+     * 当 URL 携带 ?pshare=1 时在服务端给 <body> 添加 ps-share-mode 类名，避免首屏闪烁与 document.body 尚未挂载报错
+     */
+    public function add_share_mode_body_class(array $classes): array
+    {
+        if (isset($_GET['pshare']) && sanitize_text_field(wp_unslash($_GET['pshare'])) === '1') {
+            if (!in_array('ps-share-mode', $classes, true)) {
+                $classes[] = 'ps-share-mode';
+            }
+        }
+        return $classes;
+    }
+
+    /**
+     * 将 #rgb / #rrggbb / rgb() / rgba() 颜色值解析为 "r, g, b" 三元组，供 --ps-primary-rgb 使用
+     */
+    private function color_to_rgb_triplet(string $color, string $fallback = '0, 124, 186'): string
+    {
+        $color = trim($color);
+        if (preg_match('/^#([0-9a-fA-F]{3})$/', $color, $m)) {
+            $r = hexdec($m[1][0] . $m[1][0]);
+            $g = hexdec($m[1][1] . $m[1][1]);
+            $b = hexdec($m[1][2] . $m[1][2]);
+            return $r . ', ' . $g . ', ' . $b;
+        }
+        if (preg_match('/^#([0-9a-fA-F]{6})$/', $color, $m)) {
+            $r = hexdec(substr($m[1], 0, 2));
+            $g = hexdec(substr($m[1], 2, 2));
+            $b = hexdec(substr($m[1], 4, 2));
+            return $r . ', ' . $g . ', ' . $b;
+        }
+        if (preg_match('/^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})(?:\s*,\s*(?:0|1|0?\.\d+|1\.0+))?\s*\)$/i', $color, $m)) {
+            $r = (int) $m[1];
+            $g = (int) $m[2];
+            $b = (int) $m[3];
+            if ($r <= 255 && $g <= 255 && $b <= 255) {
+                return $r . ', ' . $g . ', ' . $b;
+            }
+        }
+        return $fallback;
+    }
+
+    /**
+     * 清理产品标题中的 HTML 标签并解码一次实体，防止 esc_html 输出 &amp;amp; 双重转义
+     */
+    private function decode_clean_title(string $raw_title): string
+    {
+        return html_entity_decode(wp_strip_all_tags($raw_title), ENT_QUOTES, 'UTF-8');
     }
 
     public function redirect_archive_to_showroom()
     {
         if (is_post_type_archive('ps_item') && !is_singular()) {
-            wp_redirect(home_url('/pocket-showroom/'), 301);
+            $redirect_url = trim((string) apply_filters(
+                'ps_archive_redirect_url',
+                (string) get_option('ps_archive_redirect_url', '/pocket-showroom/')
+            ));
+            if ($redirect_url === '' || strpos($redirect_url, '//') === 0) {
+                return;
+            }
+            $target_url = (strpos($redirect_url, '/') === 0)
+                ? home_url($redirect_url)
+                : esc_url_raw($redirect_url);
+            if ($target_url === '') {
+                return;
+            }
+            wp_redirect($target_url, 301);
             exit;
         }
     }
@@ -90,7 +155,7 @@ class PS_Frontend_Gallery
             . 'var c=document.querySelector(".ps-gallery-container");'
             . 'if(c&&c.getAttribute("data-ps-ready")==="1"){return;}'
             . 'var s=document.createElement("script");'
-            . 's.src=' . wp_json_encode(PS_CORE_URL . 'assets/gallery-script.js') . '+'
+            . 's.src=' . wp_json_encode(PS_CORE_URL . 'assets/gallery-script.js', JSON_UNESCAPED_SLASHES) . '+'
             . '"?psboot="+Date.now();'
             . 's.async=true;'
             . '(document.body||document.documentElement).appendChild(s);'
@@ -108,7 +173,7 @@ class PS_Frontend_Gallery
             'url' => admin_url('admin-ajax.php'),
             'nonce' => wp_create_nonce('ps_gallery_nonce'),
             'refresh_action' => 'ps_refresh_nonce',
-            'watermark_text' => get_option('ps_watermark_text', 'Pocket Showroom'),
+            'watermark_text' => $this->get_frontend_watermark_text(),
             'i18n' => [
                 'load_more' => __('Load More', 'pocket-showroom'),
                 'loading' => __('Loading...', 'pocket-showroom'),
@@ -117,6 +182,8 @@ class PS_Frontend_Gallery
                 'modal_error' => __('Error loading details.', 'pocket-showroom'),
                 'network_error' => __('Network error, please try again.', 'pocket-showroom'),
                 'timeout_error' => __('Request timed out, please try again.', 'pocket-showroom'),
+                'no_results' => __('No items found.', 'pocket-showroom'),
+                'error' => __('Error loading products.', 'pocket-showroom'),
                 'untitled' => __('Untitled', 'pocket-showroom'),
                 'link_copied' => __('Link copied!', 'pocket-showroom'),
                 'qr_error' => __('QR code failed to load. Please copy the link below.', 'pocket-showroom'),
@@ -161,15 +228,30 @@ class PS_Frontend_Gallery
         if ($att_id <= 0) {
             return [];
         }
+        // 单次请求内缓存，避免 wp_head 预加载与正文渲染重复读盘与转码
+        static $cache = [];
+        $cache_key = $att_id . ':' . ($ensure_520 ? '1' : '0');
+        if (isset($cache[$cache_key])) {
+            return $cache[$cache_key];
+        }
+
         $uploads = wp_get_upload_dir();
         $meta = wp_get_attachment_metadata($att_id);
         if (empty($meta['file']) || empty($uploads['basedir']) || empty($uploads['baseurl'])) {
+            $cache[$cache_key] = [];
             return [];
         }
-        $base_dir = trailingslashit($uploads['basedir']) . dirname($meta['file']);
-        $base_url = trailingslashit($uploads['baseurl']) . dirname($meta['file']);
-        $full_path = trailingslashit($uploads['basedir']) . $meta['file'];
+        $sub_dir = dirname($meta['file']);
+        if ($sub_dir === '.' || $sub_dir === DIRECTORY_SEPARATOR || $sub_dir === '') {
+            $base_dir = untrailingslashit($uploads['basedir']);
+            $base_url = untrailingslashit($uploads['baseurl']);
+        } else {
+            $base_dir = trailingslashit($uploads['basedir']) . ltrim($sub_dir, '/\\');
+            $base_url = trailingslashit($uploads['baseurl']) . ltrim(str_replace('\\', '/', $sub_dir), '/');
+        }
+        $full_path = trailingslashit($uploads['basedir']) . ltrim((string) $meta['file'], '/\\');
         if (!file_exists($full_path)) {
+            $cache[$cache_key] = [];
             return [];
         }
 
@@ -209,11 +291,22 @@ class PS_Frontend_Gallery
             if (function_exists('imagepalettetotruecolor')) {
                 @imagepalettetotruecolor($im);
             }
-            $ok = @imagewebp($im, $own, 80);
+            if ($info['mime'] === 'image/png') {
+                imagealphablending($im, false);
+                imagesavealpha($im, true);
+            }
+            // 原子写入：先落临时文件再 rename，防止并发请求读到半截 WebP
+            $tmp_path = $own . '.tmp-' . (function_exists('getmypid') ? (int) getmypid() : 0) . '-' . mt_rand(1000, 9999);
+            $ok = @imagewebp($im, $tmp_path, 80);
             imagedestroy($im);
-            if ($ok) {
-                @chmod($own, 0644);
-                return basename($own);
+            if ($ok && file_exists($tmp_path) && filesize($tmp_path) > 0) {
+                @chmod($tmp_path, 0644);
+                if (@rename($tmp_path, $own)) {
+                    return basename($own);
+                }
+                @unlink($tmp_path);
+            } elseif (file_exists($tmp_path)) {
+                @unlink($tmp_path);
             }
             return '';
         };
@@ -256,6 +349,9 @@ class PS_Frontend_Gallery
                     }
                 }
                 if ($im) {
+                    if (function_exists('imagepalettetotruecolor')) {
+                        @imagepalettetotruecolor($im);
+                    }
                     $sw = imagesx($im);
                     $sh = imagesy($im);
                     if ($sw > 460 && $sh > 0) {
@@ -264,8 +360,14 @@ class PS_Frontend_Gallery
                         imagealphablending($canvas, false);
                         imagesavealpha($canvas, true);
                         imagecopyresampled($canvas, $im, 0, 0, 0, 0, 460, $th, $sw, $sh);
-                        if (@imagewebp($canvas, $w460_path, 74)) {
-                            @chmod($w460_path, 0644);
+                        $tmp_460 = $w460_path . '.tmp-' . (function_exists('getmypid') ? (int) getmypid() : 0) . '-' . mt_rand(1000, 9999);
+                        if (@imagewebp($canvas, $tmp_460, 74) && file_exists($tmp_460) && filesize($tmp_460) > 0) {
+                            @chmod($tmp_460, 0644);
+                            if (!@rename($tmp_460, $w460_path)) {
+                                @unlink($tmp_460);
+                            }
+                        } elseif (file_exists($tmp_460)) {
+                            @unlink($tmp_460);
                         }
                         imagedestroy($canvas);
                     }
@@ -282,6 +384,7 @@ class PS_Frontend_Gallery
         foreach ($by_w as $w => $u) {
             $out[] = ['url' => $u, 'width' => (int) $w];
         }
+        $cache[$cache_key] = $out;
         return $out;
     }
 
@@ -333,16 +436,20 @@ class PS_Frontend_Gallery
                 }
             }
         }
-        $primary_color = (string) get_option('ps_primary_color', '#007cba');
-        $btn_text_color = (string) get_option('ps_button_text_color', '#ffffff');
-        $card_ratio = (string) get_option('ps_card_ratio', '3/4');
+        $defaults = class_exists('PS_Settings') ? PS_Settings::get_defaults() : [];
+        $primary_default = (string) ($defaults['primary_color'] ?? '#007cba');
+        $btn_text_default = (string) ($defaults['button_text_color'] ?? '#ffffff');
+        $primary_color = (string) (get_option('ps_primary_color', $primary_default) ?: $primary_default);
+        $btn_text_color = (string) (get_option('ps_button_text_color', $btn_text_default) ?: $btn_text_default);
+        $primary_rgb = $this->color_to_rgb_triplet($primary_color);
+        $card_ratio = (string) (get_option('ps_card_aspect_ratio', '3/4') ?: '3/4');
         if (!in_array($card_ratio, ['1/1', '3/4', '4/3', '16/9', '9/16', 'auto'], true)) {
             $card_ratio = '3/4';
         }
-        $cta_scale = (string) get_option('ps_banner_cta_scale', '1');
-        $share_scale = (string) get_option('ps_banner_share_scale', '1');
+        $cta_scale = (string) (get_option('ps_banner_cta_scale', '1') ?: '1');
+        $share_scale = (string) (get_option('ps_banner_share_scale', '1') ?: '1');
         echo "<style id=\"ps-critical-layout\">"
-            . ":root{--ps-primary-color:" . esc_attr($primary_color) . ";--ps-button-text-color:" . esc_attr($btn_text_color) . ";--ps-primary-rgb:0,124,186;--ps-bg-color:#fff;--ps-bg-secondary:#fafafa;--ps-border-color:#e5e5e5;--ps-text-secondary:#666;--ps-text-light:#888;--ps-cta-scale:" . esc_attr($cta_scale) . ";--ps-share-scale:" . esc_attr($share_scale) . ";--ps-card-ratio:" . esc_attr($card_ratio) . "}"
+            . ":root{--ps-primary-color:" . esc_attr($primary_color) . ";--ps-button-text-color:" . esc_attr($btn_text_color) . ";--ps-primary-rgb:" . esc_attr($primary_rgb) . ";--ps-bg-color:#fff;--ps-bg-secondary:#fafafa;--ps-border-color:#e5e5e5;--ps-text-secondary:#666;--ps-text-light:#888;--ps-cta-scale:" . esc_attr($cta_scale) . ";--ps-share-scale:" . esc_attr($share_scale) . ";--ps-card-ratio:" . esc_attr($card_ratio) . "}"
             . "picture.egc-auto-pic{display:contents}"
             . ".ps-banner{position:relative;overflow:hidden;width:100%;box-sizing:border-box;height:85vh;display:flex;align-items:center;justify-content:center;margin-bottom:40px;color:#fff;text-align:center}"
             . ".ps-banner-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;z-index:0;pointer-events:none}"
@@ -368,7 +475,6 @@ class PS_Frontend_Gallery
             . ".ps-card-image img{width:100%;height:100%;object-fit:contain;display:block}"
             . ".ps-gallery-grid .ps-card-image{aspect-ratio:4/3!important;height:auto!important;min-height:0!important;overflow:hidden;background:#f5f5f5}"
             . ".ps-gallery-grid .ps-card-image img{width:100%!important;height:100%!important;object-fit:cover!important;object-position:center!important;display:block}"
-            . ".evg-price{margin:0 0 26px;padding:18px 20px;border:1px solid #e6e2da;border-left:4px solid #edbb5f;background:#fbf9f5;border-radius:2px}.evg-price__row{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}.evg-price__label{font-size:12px;letter-spacing:.12em;text-transform:uppercase}.evg-price__value{font-size:24px;font-weight:700}.evg-price__unit{font-size:13px}.evg-price__note{margin:8px 0 0;font-size:14px;line-height:1.55}.evg-price__cta{margin:6px 0 0;font-size:14px;line-height:1.55}@media(max-width:600px){.evg-price__value{font-size:20px}}"
             . ".ps-card-overlay{position:absolute;inset:0;opacity:0;pointer-events:none}"
             . ".ps-banner svg,.ps-gallery-container svg{width:18px;height:18px;flex-shrink:0}"
             . ".ps-share-btn{position:absolute;top:10px;right:10px;width:36px;height:36px;padding:0;border-radius:50%;border:0;display:flex;align-items:center;justify-content:center;opacity:0;z-index:10}"
@@ -390,7 +496,7 @@ class PS_Frontend_Gallery
             . ".ps-gitem{position:relative;margin:0;border-radius:20px;overflow:hidden;background:#F4F4F2}.ps-gitem img{width:100%;height:auto;display:block}"
             . "@media(min-width:961px){.ps-single-product-wrapper{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);gap:clamp(40px,5vw,72px);padding-top:48px;max-width:1240px}.ps-single-product-wrapper .ps-single-content{padding:0;max-width:520px}}"
             . ".ps-single-card{background:#fff;padding:26px 0;border-bottom:1px solid #E2E6EE}.ps-single-card:last-child{border-bottom:none}.ps-card-highlight{padding-top:18px;padding-bottom:26px}"
-            . ".ps-single-product-wrapper .ps-card-highlight::before{content:'EVERGO SHOWROOM';display:block;font-family:var(--primitive-font-heading,'Archivo'),sans-serif;font-size:11px;font-weight:700;letter-spacing:.22em;color:#6B7686;margin-bottom:10px}"
+            . ".ps-single-product-wrapper .ps-card-highlight[data-eyebrow]:not([data-eyebrow=\"\"])::before{content:attr(data-eyebrow);display:block;font-family:var(--primitive-font-heading,'Archivo'),sans-serif;font-size:11px;font-weight:700;letter-spacing:.22em;color:#6B7686;margin-bottom:10px}"
             . ".ps-single-title{font-family:var(--primitive-font-heading,'Archivo'),sans-serif;font-size:22px;font-weight:700;color:#0C0F16;margin:0 0 16px;line-height:1.2;letter-spacing:-.015em}"
             . ".ps-single-product-wrapper .ps-single-title{font-size:clamp(27px,3vw,38px);line-height:1.12;letter-spacing:-.02em;margin-bottom:18px}"
             . ".ps-single-meta-flex{display:flex;justify-content:flex-start;align-items:center;flex-wrap:wrap;gap:12px 32px}.ps-meta-item{display:flex;flex-direction:column;gap:6px}"
@@ -604,28 +710,36 @@ class PS_Frontend_Gallery
         if (!$thumb_url) {
             $thumb_url = 'data:image/svg+xml;charset=utf-8,' . rawurlencode('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="400"><rect width="100%" height="100%" fill="#f0f1f3"/><text x="50%" y="50%" font-family="Arial,sans-serif" font-size="20" fill="#9aa0a6" text-anchor="middle" dominant-baseline="middle">No Image</text></svg>');
         }
-        $clean_card_title = wp_strip_all_tags(get_the_title());
-        $model = get_post_meta(get_the_ID(), '_ps_model', true);
+        $clean_card_title = $this->decode_clean_title(get_the_title());
+        $model = (string) get_post_meta(get_the_ID(), '_ps_model', true);
         // v3.6.9 (2026-09-03): card body shows image + model only (client request) — title & price removed
 
-        // Get Terms for Filter
+        // Get Terms for Filter & Search
         $item_terms = get_the_terms(get_the_ID(), 'ps_category');
         $term_slugs = [];
+        $term_names = [];
         if ($item_terms && !is_wp_error($item_terms)) {
             foreach ($item_terms as $t) {
                 $term_slugs[] = $t->slug;
+                $term_names[] = html_entity_decode((string) $t->name, ENT_QUOTES, 'UTF-8');
             }
         }
         $cat_slug = !empty($term_slugs) ? implode(' ', $term_slugs) : 'uncategorized';
+        $search_parts = array_filter([$clean_card_title, $model, implode(' ', $term_names)], static function ($v) {
+            return trim((string) $v) !== '';
+        });
+        $search_blob = implode(' ', $search_parts);
+        $search_attr = function_exists('mb_strtolower') ? mb_strtolower($search_blob, 'UTF-8') : strtolower($search_blob);
         ?>
         <div class="ps-card" data-id="<?php echo get_the_ID(); ?>" data-cat="<?php echo esc_attr($cat_slug); ?>"
+            data-search="<?php echo esc_attr($search_attr); ?>"
             role="button" tabindex="0" aria-label="<?php echo esc_attr(sprintf(__('View details: %s', 'pocket-showroom'), $clean_card_title)); ?>">
             <div class="ps-card-image">
                 <img src="<?php echo esc_url($thumb_url); ?>" alt="<?php the_title_attribute(); ?>"<?php echo $thumb_id ? $this->build_img_attrs($thumb_id, 'medium', '(max-width:640px) 46vw, 280px') : ' width="300" height="400"'; ?> loading="lazy" decoding="async">
                 <?php if ($watermark_text): ?>
                     <div class="ps-watermark"><?php echo esc_html($watermark_text); ?></div>
                 <?php endif; ?>
-                <button class="ps-share-btn" data-share-title="<?php the_title_attribute(); ?>"
+                <button type="button" class="ps-share-btn" data-share-title="<?php echo esc_attr($clean_card_title); ?>"
                     data-share-desc="<?php echo esc_attr($model); ?>"
                     data-share-url="<?php echo esc_url(add_query_arg('pshare', '1', get_permalink())); ?>"
                     data-share-img="<?php echo esc_url($thumb_url); ?>"
@@ -636,7 +750,7 @@ class PS_Frontend_Gallery
                     </svg>
                 </button>
                 <div class="ps-card-overlay">
-                    <button class="ps-view-btn"><?php _e('Quick View', 'pocket-showroom'); ?></button>
+                    <button type="button" class="ps-view-btn"><?php _e('Quick View', 'pocket-showroom'); ?></button>
                 </div>
             </div>
             <div class="ps-card-body">
@@ -684,11 +798,17 @@ class PS_Frontend_Gallery
         $banner_button_text = get_option('ps_banner_button_text', $defaults['banner_button_text'] ?? 'Explore Now');
         $banner_button_url = get_option('ps_banner_button_url', $defaults['banner_button_url'] ?? '');
         $banner_image_id = get_option('ps_banner_image_id');
-        $banner_overlay_color = get_option('ps_banner_overlay_color', $defaults['banner_overlay_color'] ?? 'rgba(46, 125, 50, 0.4)');
-        $primary_color = get_option('ps_primary_color', $defaults['primary_color'] ?? '#007cba');
-        $button_text_color = get_option('ps_button_text_color', $defaults['button_text_color'] ?? '#ffffff');
-        $banner_title_color = get_option('ps_banner_title_color', $defaults['banner_title_color'] ?? '#ffffff');
-        $banner_desc_color = get_option('ps_banner_desc_color', $defaults['banner_desc_color'] ?? 'rgba(255, 255, 255, 0.95)');
+        $overlay_default = (string) ($defaults['banner_overlay_color'] ?? 'rgba(0, 0, 0, 0.4)');
+        $primary_default = (string) ($defaults['primary_color'] ?? '#007cba');
+        $btn_text_default = (string) ($defaults['button_text_color'] ?? '#ffffff');
+        $title_default = (string) ($defaults['banner_title_color'] ?? '#ffffff');
+        $desc_default = (string) ($defaults['banner_desc_color'] ?? '#e0e0e0');
+        $banner_overlay_color = (string) (get_option('ps_banner_overlay_color', $overlay_default) ?: $overlay_default);
+        $primary_color = (string) (get_option('ps_primary_color', $primary_default) ?: $primary_default);
+        $button_text_color = (string) (get_option('ps_button_text_color', $btn_text_default) ?: $btn_text_default);
+        $banner_title_color = (string) (get_option('ps_banner_title_color', $title_default) ?: $title_default);
+        $banner_desc_color = (string) (get_option('ps_banner_desc_color', $desc_default) ?: $desc_default);
+        $primary_rgb = $this->color_to_rgb_triplet($primary_color);
         $banner_bg = '';
         if ($banner_image_id) {
             $banner_bg = wp_get_attachment_image_url($banner_image_id, 'full');
@@ -696,7 +816,7 @@ class PS_Frontend_Gallery
 
         // Count published products
         $count_posts = wp_count_posts('ps_item');
-        $published_count = $count_posts->publish;
+        $published_count = (int) ($count_posts->publish ?? 0);
 
         // Fix #23: 缓存最后更新日期，避免每次页面加载都查询
         $last_updated = get_transient('ps_last_updated_date');
@@ -715,7 +835,7 @@ class PS_Frontend_Gallery
             set_transient('ps_last_updated_date', $last_updated, HOUR_IN_SECONDS);
         }
 
-        $posts_per_page = intval($atts['posts_per_page']);
+        $posts_per_page = max(1, min(100, intval($atts['posts_per_page'])));
         $args = [
             'post_type' => 'ps_item',
             'posts_per_page' => $posts_per_page,
@@ -737,7 +857,7 @@ class PS_Frontend_Gallery
         ?>
         <?php
         // Fix #26: CSS 变量改用 wp_add_inline_style 注入，避免内联 <style> 标签
-        $card_ratio = get_option('ps_card_aspect_ratio', '3/4');
+        $card_ratio = (string) (get_option('ps_card_aspect_ratio', '3/4') ?: '3/4');
         // 安全校验：只允许合法的比例值
         $allowed_ratios = ['1/1', '3/4', '4/3', '16/9', '9/16', 'auto'];
         if (!in_array($card_ratio, $allowed_ratios, true)) {
@@ -745,12 +865,13 @@ class PS_Frontend_Gallery
         }
         $ratio_css = ($card_ratio === 'auto') ? 'auto' : $card_ratio;
 
-        $banner_cta_scale = get_option('ps_banner_cta_scale', '1');
-        $banner_share_scale = get_option('ps_banner_share_scale', '1');
+        $banner_cta_scale = (string) (get_option('ps_banner_cta_scale', '1') ?: '1');
+        $banner_share_scale = (string) (get_option('ps_banner_share_scale', '1') ?: '1');
 
         $inline_css = sprintf(
-            ':root { --ps-primary-color: %s; --ps-button-text-color: %s; --ps-title-color: %s; --ps-desc-color: %s; --ps-cta-scale: %s; --ps-share-scale: %s; } .ps-card-image { --ps-card-ratio: %s; } .ps-banner{position:relative;overflow:hidden} .ps-banner-bg{position:absolute;inset:0;width:100%%;height:100%%;object-fit:cover;object-position:center;z-index:0;pointer-events:none}',
+            ':root { --ps-primary-color: %s; --ps-primary-rgb: %s; --ps-button-text-color: %s; --ps-title-color: %s; --ps-desc-color: %s; --ps-cta-scale: %s; --ps-share-scale: %s; } .ps-card-image { --ps-card-ratio: %s; } .ps-banner{position:relative;overflow:hidden} .ps-banner-bg{position:absolute;inset:0;width:100%%;height:100%%;object-fit:cover;object-position:center;z-index:0;pointer-events:none}',
             esc_attr($primary_color),
+            esc_attr($primary_rgb),
             esc_attr($button_text_color),
             esc_attr($banner_title_color),
             esc_attr($banner_desc_color),
@@ -785,11 +906,14 @@ class PS_Frontend_Gallery
                     <?php endif; ?>
 
                     <?php
-                    // Get current URL for sharing (安全方式，不直接使用 $_SERVER)
-                    $current_url = home_url(add_query_arg(null, null));
+                    // 优先使用干净的页面固定链接，避免把 ?cb= / ?utm_* 带进分享 URL
+                    $current_url = is_singular() ? get_permalink(get_queried_object_id()) : get_permalink();
+                    if (!$current_url) {
+                        $current_url = home_url(add_query_arg(null, null));
+                    }
                     $share_url = add_query_arg('pshare', '1', $current_url);
                     ?>
-                    <button class="ps-banner-share-btn" data-share-title="<?php echo esc_attr($banner_title); ?>"
+                    <button type="button" class="ps-banner-share-btn" data-share-title="<?php echo esc_attr($banner_title); ?>"
                         data-share-desc="<?php echo esc_attr($banner_desc); ?>"
                         data-share-url="<?php echo esc_url($share_url); ?>"
                         data-share-img="<?php echo $banner_bg ? esc_url($banner_bg) : ''; ?>">
@@ -830,7 +954,7 @@ class PS_Frontend_Gallery
             </div>
         </div>
 
-        <div class="ps-gallery-container"<?php echo $this->config_attr(); ?>>
+        <div class="ps-gallery-container" data-category="all" data-per-page="<?php echo esc_attr((string) $posts_per_page); ?>"<?php echo $this->config_attr(); ?>>
             <!-- Filter Bar -->
             <div class="ps-gallery-filters">
                 <!-- Placing search top helps it act as a primary action on mobile -->
@@ -839,9 +963,9 @@ class PS_Frontend_Gallery
                 <?php if (!empty($terms) && !is_wp_error($terms)): ?>
                     <div class="ps-filter-buttons-wrapper">
                         <div class="ps-filter-buttons">
-                            <button class="ps-filter-btn active" data-cat="all"><?php _e('All', 'pocket-showroom'); ?></button>
+                            <button type="button" class="ps-filter-btn active" data-cat="all"><?php _e('All', 'pocket-showroom'); ?></button>
                             <?php foreach ($terms as $term): ?>
-                                <button class="ps-filter-btn"
+                                <button type="button" class="ps-filter-btn"
                                     data-cat="<?php echo esc_attr($term->slug); ?>"><?php echo esc_html($term->name); ?></button>
                             <?php endforeach; ?>
                         </div>
@@ -862,20 +986,18 @@ class PS_Frontend_Gallery
                         wp_reset_postdata(); ?>
             </div>
 
-            <?php if ($max_pages > 1): ?>
-                <!-- Load More Button (Fix #10) -->
-                <div class="ps-load-more-wrap" id="ps-load-more-wrap" data-page="1" data-max="<?php echo esc_attr($max_pages); ?>"
-                    data-per-page="<?php echo esc_attr($posts_per_page); ?>">
-                    <button class="ps-load-more-btn" id="ps-load-more-btn">
-                        <?php _e('Load More', 'pocket-showroom'); ?>
-                    </button>
-                </div>
-            <?php endif; ?>
+            <!-- Load More Button (Fix #10; 始终渲染容器以便分类筛选后分页切换，单页默认隐藏) -->
+            <div class="ps-load-more-wrap" id="ps-load-more-wrap" data-page="1" data-max="<?php echo esc_attr((string) $max_pages); ?>"
+                data-per-page="<?php echo esc_attr((string) $posts_per_page); ?>" data-category="all"<?php echo $max_pages > 1 ? '' : ' style="display:none;"'; ?>>
+                <button type="button" class="ps-load-more-btn" id="ps-load-more-btn">
+                    <?php _e('Load More', 'pocket-showroom'); ?>
+                </button>
+            </div>
 
             <!-- Modal -->
-            <div id="ps-modal" class="ps-modal">
+            <div id="ps-modal" class="ps-modal" role="dialog" aria-modal="true" aria-label="<?php echo esc_attr__('Product Details', 'pocket-showroom'); ?>">
                 <div class="ps-modal-content">
-                    <span class="ps-close">&times;</span>
+                    <span class="ps-close" role="button" tabindex="0" aria-label="<?php echo esc_attr__('Close', 'pocket-showroom'); ?>">&times;</span>
                     <div id="ps-modal-body">
                         <div class="ps-loader"><?php _e('Loading...', 'pocket-showroom'); ?></div>
                     </div>
@@ -887,7 +1009,7 @@ class PS_Frontend_Gallery
                 <div class="ps-share-sheet">
                     <div class="ps-share-sheet-header">
                         <h4>Share</h4>
-                        <button class="ps-share-sheet-close" id="ps-share-sheet-close">&times;</button>
+                        <button type="button" class="ps-share-sheet-close" id="ps-share-sheet-close" aria-label="<?php echo esc_attr__('Close', 'pocket-showroom'); ?>">&times;</button>
                     </div>
                     <div class="ps-share-preview">
                         <img class="ps-share-preview-img" id="ps-share-preview-img" src="" alt="" width="56" height="56">
@@ -897,7 +1019,7 @@ class PS_Frontend_Gallery
                         </div>
                     </div>
                     <div class="ps-share-options">
-                        <button class="ps-share-option" id="ps-share-whatsapp">
+                        <button type="button" class="ps-share-option" id="ps-share-whatsapp">
                             <span class="ps-share-option-icon ps-wa-icon">
                                 <svg viewBox="0 0 24 24">
                                     <path
@@ -906,7 +1028,7 @@ class PS_Frontend_Gallery
                             </span>
                             <span class="ps-share-option-label">WhatsApp</span>
                         </button>
-                        <button class="ps-share-option" id="ps-share-wechat">
+                        <button type="button" class="ps-share-option" id="ps-share-wechat">
                             <span class="ps-share-option-icon ps-wc-icon">
                                 <svg viewBox="0 0 24 24">
                                     <path
@@ -915,7 +1037,7 @@ class PS_Frontend_Gallery
                             </span>
                             <span class="ps-share-option-label">WeChat</span>
                         </button>
-                        <button class="ps-share-option" id="ps-share-copy">
+                        <button type="button" class="ps-share-option" id="ps-share-copy">
                             <span class="ps-share-option-icon ps-copy-icon">
                                 <svg viewBox="0 0 24 24">
                                     <path
@@ -936,9 +1058,9 @@ class PS_Frontend_Gallery
                     <img id="ps-qr-image" src="" alt="QR Code" width="200" height="200">
                     <div class="ps-qr-copy-url">
                         <input type="text" id="ps-qr-url-input" readonly>
-                        <button class="ps-qr-copy-btn" id="ps-qr-copy-btn">Copy</button>
+                        <button type="button" class="ps-qr-copy-btn" id="ps-qr-copy-btn">Copy</button>
                     </div>
-                    <button class="ps-qr-close" id="ps-qr-close">Close</button>
+                    <button type="button" class="ps-qr-close" id="ps-qr-close">Close</button>
                 </div>
             </div>
 
@@ -1011,10 +1133,10 @@ class PS_Frontend_Gallery
         }
 
         $watermark_text = $this->get_frontend_watermark_text();
-        $posts_per_page = intval($atts['posts_per_page']);
+        $posts_per_page = max(1, min(100, intval($atts['posts_per_page'])));
 
         // CSS variables (same pattern as render_gallery)
-        $card_ratio = get_option('ps_card_aspect_ratio', '3/4');
+        $card_ratio = (string) (get_option('ps_card_aspect_ratio', '3/4') ?: '3/4');
         $allowed_ratios = ['1/1', '3/4', '4/3', '16/9', '9/16', 'auto'];
         if (!in_array($card_ratio, $allowed_ratios, true)) {
             $card_ratio = '3/4';
@@ -1022,16 +1144,22 @@ class PS_Frontend_Gallery
         $ratio_css = ($card_ratio === 'auto') ? 'auto' : $card_ratio;
 
         $defaults = class_exists('PS_Settings') ? PS_Settings::get_defaults() : [];
-        $primary_color = get_option('ps_primary_color', $defaults['primary_color'] ?? '#007cba');
-        $button_text_color = get_option('ps_button_text_color', $defaults['button_text_color'] ?? '#ffffff');
-        $banner_title_color = get_option('ps_banner_title_color', $defaults['banner_title_color'] ?? '#ffffff');
-        $banner_desc_color = get_option('ps_banner_desc_color', $defaults['banner_desc_color'] ?? 'rgba(255, 255, 255, 0.95)');
-        $banner_cta_scale = get_option('ps_banner_cta_scale', $defaults['banner_cta_scale'] ?? '1');
-        $banner_share_scale = get_option('ps_banner_share_scale', $defaults['banner_share_scale'] ?? '1');
+        $primary_default = (string) ($defaults['primary_color'] ?? '#007cba');
+        $btn_text_default = (string) ($defaults['button_text_color'] ?? '#ffffff');
+        $title_default = (string) ($defaults['banner_title_color'] ?? '#ffffff');
+        $desc_default = (string) ($defaults['banner_desc_color'] ?? '#e0e0e0');
+        $primary_color = (string) (get_option('ps_primary_color', $primary_default) ?: $primary_default);
+        $button_text_color = (string) (get_option('ps_button_text_color', $btn_text_default) ?: $btn_text_default);
+        $banner_title_color = (string) (get_option('ps_banner_title_color', $title_default) ?: $title_default);
+        $banner_desc_color = (string) (get_option('ps_banner_desc_color', $desc_default) ?: $desc_default);
+        $banner_cta_scale = (string) (get_option('ps_banner_cta_scale', $defaults['banner_cta_scale'] ?? '1') ?: '1');
+        $banner_share_scale = (string) (get_option('ps_banner_share_scale', $defaults['banner_share_scale'] ?? '1') ?: '1');
+        $primary_rgb = $this->color_to_rgb_triplet($primary_color);
 
         $inline_css = sprintf(
-            ':root { --ps-primary-color: %s; --ps-button-text-color: %s; --ps-title-color: %s; --ps-desc-color: %s; --ps-cta-scale: %s; --ps-share-scale: %s; } .ps-card-image { --ps-card-ratio: %s; } .ps-banner{position:relative;overflow:hidden} .ps-banner-bg{position:absolute;inset:0;width:100%%;height:100%%;object-fit:cover;object-position:center;z-index:0;pointer-events:none}',
+            ':root { --ps-primary-color: %s; --ps-primary-rgb: %s; --ps-button-text-color: %s; --ps-title-color: %s; --ps-desc-color: %s; --ps-cta-scale: %s; --ps-share-scale: %s; } .ps-card-image { --ps-card-ratio: %s; } .ps-banner{position:relative;overflow:hidden} .ps-banner-bg{position:absolute;inset:0;width:100%%;height:100%%;object-fit:cover;object-position:center;z-index:0;pointer-events:none}',
             esc_attr($primary_color),
+            esc_attr($primary_rgb),
             esc_attr($button_text_color),
             esc_attr($banner_title_color),
             esc_attr($banner_desc_color),
@@ -1070,7 +1198,7 @@ class PS_Frontend_Gallery
 
         ob_start();
         ?>
-        <div class="ps-gallery-container"<?php echo $this->config_attr(); ?>>
+        <div class="ps-gallery-container" data-category="<?php echo esc_attr($category_slug); ?>" data-per-page="<?php echo esc_attr((string) $posts_per_page); ?>"<?php echo $this->config_attr(); ?>>
             <!-- Filter Bar -->
             <div class="ps-gallery-filters">
                 <input type="text" id="ps-search" placeholder="<?php echo esc_attr__('Search products...', 'pocket-showroom'); ?>">
@@ -1078,9 +1206,9 @@ class PS_Frontend_Gallery
                 <?php if (!empty($child_terms) && !is_wp_error($child_terms)): ?>
                     <div class="ps-filter-buttons-wrapper">
                         <div class="ps-filter-buttons">
-                            <button class="ps-filter-btn active" data-cat="all"><?php echo esc_html__('All', 'pocket-showroom'); ?></button>
+                            <button type="button" class="ps-filter-btn active" data-cat="all"><?php echo esc_html__('All', 'pocket-showroom'); ?></button>
                             <?php foreach ($child_terms as $child): ?>
-                                <button class="ps-filter-btn"
+                                <button type="button" class="ps-filter-btn"
                                     data-cat="<?php echo esc_attr($child->slug); ?>"><?php echo esc_html($child->name); ?></button>
                             <?php endforeach; ?>
                         </div>
@@ -1101,22 +1229,20 @@ class PS_Frontend_Gallery
                 wp_reset_postdata(); ?>
             </div>
 
-            <?php if ($max_pages > 1): ?>
-                <div class="ps-load-more-wrap" id="ps-load-more-wrap"
-                    data-page="1"
-                    data-max="<?php echo esc_attr($max_pages); ?>"
-                    data-per-page="<?php echo esc_attr($posts_per_page); ?>"
-                    data-category="<?php echo esc_attr($category_slug); ?>">
-                    <button class="ps-load-more-btn" id="ps-load-more-btn">
-                        <?php echo esc_html__('Load More', 'pocket-showroom'); ?>
-                    </button>
-                </div>
-            <?php endif; ?>
+            <div class="ps-load-more-wrap" id="ps-load-more-wrap"
+                data-page="1"
+                data-max="<?php echo esc_attr((string) $max_pages); ?>"
+                data-per-page="<?php echo esc_attr((string) $posts_per_page); ?>"
+                data-category="<?php echo esc_attr($category_slug); ?>"<?php echo $max_pages > 1 ? '' : ' style="display:none;"'; ?>>
+                <button type="button" class="ps-load-more-btn" id="ps-load-more-btn">
+                    <?php echo esc_html__('Load More', 'pocket-showroom'); ?>
+                </button>
+            </div>
 
             <!-- Modal -->
-            <div id="ps-modal" class="ps-modal">
+            <div id="ps-modal" class="ps-modal" role="dialog" aria-modal="true" aria-label="<?php echo esc_attr__('Product Details', 'pocket-showroom'); ?>">
                 <div class="ps-modal-content">
-                    <span class="ps-close">&times;</span>
+                    <span class="ps-close" role="button" tabindex="0" aria-label="<?php echo esc_attr__('Close', 'pocket-showroom'); ?>">&times;</span>
                     <div id="ps-modal-body">
                         <div class="ps-loader"><?php echo esc_html__('Loading...', 'pocket-showroom'); ?></div>
                     </div>
@@ -1128,7 +1254,7 @@ class PS_Frontend_Gallery
                 <div class="ps-share-sheet">
                     <div class="ps-share-sheet-header">
                         <h4>Share</h4>
-                        <button class="ps-share-sheet-close" id="ps-share-sheet-close">&times;</button>
+                        <button type="button" class="ps-share-sheet-close" id="ps-share-sheet-close" aria-label="<?php echo esc_attr__('Close', 'pocket-showroom'); ?>">&times;</button>
                     </div>
                     <div class="ps-share-preview">
                         <img class="ps-share-preview-img" id="ps-share-preview-img" src="" alt="" width="56" height="56">
@@ -1138,21 +1264,21 @@ class PS_Frontend_Gallery
                         </div>
                     </div>
                     <div class="ps-share-options">
-                        <button class="ps-share-option" id="ps-share-whatsapp">
+                        <button type="button" class="ps-share-option" id="ps-share-whatsapp">
                             <span class="ps-share-option-icon ps-wa-icon">
                                 <svg viewBox="0 0 24 24"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/></svg>
                             </span>
                             <span class="ps-share-option-label">WhatsApp</span>
                         </button>
-                        <button class="ps-share-option" id="ps-share-wechat">
+                        <button type="button" class="ps-share-option" id="ps-share-wechat">
                             <span class="ps-share-option-icon ps-wc-icon">
                                 <svg viewBox="0 0 24 24"><path d="M8.691 2.188C3.891 2.188 0 5.476 0 9.53c0 2.212 1.17 4.203 3.002 5.55a.59.59 0 01.213.665l-.39 1.48c-.019.07-.048.141-.048.213 0 .163.13.295.29.295a.326.326 0 00.167-.054l1.903-1.114a.864.864 0 01.717-.098 10.16 10.16 0 002.837.403c.276 0 .543-.027.811-.05a6.266 6.266 0 01-.246-1.732c0-3.684 3.382-6.672 7.558-6.672.189 0 .37.017.555.028C16.727 4.842 13.073 2.188 8.691 2.188zm-2.27 3.766a1.113 1.113 0 110 2.226 1.113 1.113 0 010-2.226zm4.572 0a1.113 1.113 0 110 2.226 1.113 1.113 0 010-2.226zm5.322 3.87c-3.668 0-6.644 2.535-6.644 5.66 0 3.126 2.976 5.66 6.644 5.66.836 0 1.635-.145 2.373-.409a.696.696 0 01.58.083l1.546.917a.27.27 0 00.139.045c.13 0 .235-.108.235-.24 0-.06-.023-.116-.039-.173l-.317-1.204a.475.475 0 01.168-.534C21.413 18.584 22.36 16.922 22.36 15.084c0-3.125-2.977-5.66-6.645-5.66zm-2.376 3.255a.93.93 0 110 1.86.93.93 0 010-1.86zm4.752 0a.93.93 0 110 1.86.93.93 0 010-1.86z"/></svg>
                             </span>
                             <span class="ps-share-option-label">WeChat</span>
                         </button>
-                        <button class="ps-share-option" id="ps-share-copy">
+                        <button type="button" class="ps-share-option" id="ps-share-copy">
                             <span class="ps-share-option-icon ps-copy-icon">
-                                <svg viewBox="0 0 24 24"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c0 1.1.9 2 2 2V7c0-1.1-.9-2-2-2z"/></svg>
+                                <svg viewBox="0 0 24 24"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>
                             </span>
                             <span class="ps-share-option-label">Copy Link</span>
                         </button>
@@ -1168,9 +1294,9 @@ class PS_Frontend_Gallery
                     <img id="ps-qr-image" src="" alt="QR Code" width="200" height="200">
                     <div class="ps-qr-copy-url">
                         <input type="text" id="ps-qr-url-input" readonly>
-                        <button class="ps-qr-copy-btn" id="ps-qr-copy-btn">Copy</button>
+                        <button type="button" class="ps-qr-copy-btn" id="ps-qr-copy-btn">Copy</button>
                     </div>
-                    <button class="ps-qr-close" id="ps-qr-close">Close</button>
+                    <button type="button" class="ps-qr-close" id="ps-qr-close">Close</button>
                 </div>
             </div>
 
@@ -1215,6 +1341,8 @@ class PS_Frontend_Gallery
             return '<div class="ps-modal-img-wrapper">' . $img_tag . '</div>';
         };
 
+        $clean_modal_title = $this->decode_clean_title(get_the_title($post_id));
+
         if (!empty($gallery_ids)) {
             $ps_modal_idx = 0;
             foreach ($gallery_ids as $id) {
@@ -1222,7 +1350,7 @@ class PS_Frontend_Gallery
                 if ($img_url) {
                     $ps_modal_alt = trim((string) get_post_meta($id, '_wp_attachment_image_alt', true));
                     if ($ps_modal_alt === '') {
-                        $ps_modal_alt = get_the_title($post_id) . ($ps_modal_idx > 0 ? ' - ' . ($ps_modal_idx + 1) : '');
+                        $ps_modal_alt = $clean_modal_title . ($ps_modal_idx > 0 ? ' - ' . ($ps_modal_idx + 1) : '');
                     }
                     $img_tag = '<img src="' . esc_url($img_url) . '" class="ps-modal-img" alt="' . esc_attr($ps_modal_alt) . '" loading="lazy">';
                     $images_html .= $wrap_img($img_tag);
@@ -1232,7 +1360,7 @@ class PS_Frontend_Gallery
         } else {
             $thumb = get_the_post_thumbnail_url($post_id, 'large');
             if ($thumb) {
-                $img_tag = '<img src="' . esc_url($thumb) . '" class="ps-modal-img" alt="' . esc_attr(get_the_title($post_id)) . '">';
+                $img_tag = '<img src="' . esc_url($thumb) . '" class="ps-modal-img" alt="' . esc_attr($clean_modal_title) . '">';
                 $images_html = $wrap_img($img_tag);
             }
         }
@@ -1258,6 +1386,14 @@ class PS_Frontend_Gallery
 
         // Dynamic Specs (Custom Fields)
         $dynamic_specs = $this->get_visible_dynamic_specs($post_id);
+
+        $has_specs = ($show_material === '1' && !empty($material))
+            || ($show_moq === '1' && !empty($moq))
+            || ($show_loading === '1' && !empty($loading))
+            || ($show_lead_time === '1' && !empty($lead_time))
+            || !empty($dynamic_specs);
+
+        $modal_share_url = add_query_arg('pshare', '1', get_permalink($post_id));
         ?>
         <div class="ps-modal-layout">
             <div class="ps-modal-gallery">
@@ -1266,7 +1402,7 @@ class PS_Frontend_Gallery
             <div class="ps-modal-info ps-single-content">
                 <!-- 卡片 1: 基础信息 -->
                 <div class="ps-single-card ps-card-highlight">
-                    <h2 class="ps-single-title"><?php echo esc_html(get_the_title($post_id)); ?></h2>
+                    <h2 class="ps-single-title"><?php echo esc_html($clean_modal_title); ?></h2>
 
                     <div class="ps-single-meta-flex">
                         <?php if ($show_model === '1' && $model): ?>
@@ -1284,7 +1420,8 @@ class PS_Frontend_Gallery
                     </div>
                 </div>
 
-                <!-- 卡片 2: 规格参数列表 -->
+                <!-- 卡片 2: 规格参数列表（无可见参数时不输出空卡片） -->
+                <?php if ($has_specs): ?>
                 <div class="ps-single-card">
                     <h3 class="ps-card-title">Specifications</h3>
                     <div class="ps-specs-list">
@@ -1324,6 +1461,7 @@ class PS_Frontend_Gallery
                         <?php endif; ?>
                     </div>
                 </div>
+                <?php endif; ?>
 
                 <!-- 卡片 3: 可选尺寸 (如果有) -->
                 <?php if (!empty($variants)): ?>
@@ -1352,18 +1490,21 @@ class PS_Frontend_Gallery
 
                 <?php do_action('ps_frontend_after_add_to_cart'); ?>
 
-                <!-- Share Buttons in Modal -->
+                <!-- Share Buttons in Modal (事件委托，无内联 onclick) -->
                 <div class="ps-modal-share-row">
-                    <button class="ps-modal-share-btn ps-whatsapp"
-                        onclick="psShareWhatsApp('<?php echo esc_js(get_the_title($post_id)); ?>', '<?php echo esc_url(add_query_arg('pshare', '1', get_permalink($post_id))); ?>')">
+                    <button type="button" class="ps-modal-share-btn ps-whatsapp"
+                        data-share-action="whatsapp"
+                        data-share-title="<?php echo esc_attr($clean_modal_title); ?>"
+                        data-share-url="<?php echo esc_url($modal_share_url); ?>">
                         <svg viewBox="0 0 24 24" fill="currentColor">
                             <path
                                 d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z" />
                         </svg>
                         WhatsApp
                     </button>
-                    <button class="ps-modal-share-btn ps-wechat"
-                        onclick="psOpenWeChatQR('<?php echo esc_url(add_query_arg('pshare', '1', get_permalink($post_id))); ?>')">
+                    <button type="button" class="ps-modal-share-btn ps-wechat"
+                        data-share-action="wechat"
+                        data-share-url="<?php echo esc_url($modal_share_url); ?>">
                         <svg viewBox="0 0 24 24" fill="currentColor">
                             <path
                                 d="M8.691 2.188C3.891 2.188 0 5.476 0 9.53c0 2.212 1.17 4.203 3.002 5.55a.59.59 0 01.213.665l-.39 1.48c-.019.07-.048.141-.048.213 0 .163.13.295.29.295a.326.326 0 00.167-.054l1.903-1.114a.864.864 0 01.717-.098 10.16 10.16 0 002.837.403c.276 0 .543-.027.811-.05a6.266 6.266 0 01-.246-1.732c0-3.684 3.382-6.672 7.558-6.672.189 0 .37.017.555.028C16.727 4.842 13.073 2.188 8.691 2.188zm-2.27 3.766a1.113 1.113 0 110 2.226 1.113 1.113 0 010-2.226zm4.572 0a1.113 1.113 0 110 2.226 1.113 1.113 0 010-2.226zm5.322 3.87c-3.668 0-6.644 2.535-6.644 5.66 0 3.126 2.976 5.66 6.644 5.66.836 0 1.635-.145 2.373-.409a.696.696 0 01.58.083l1.546.917a.27.27 0 00.139.045c.13 0 .235-.108.235-.24 0-.06-.023-.116-.039-.173l-.317-1.204a.475.475 0 01.168-.534C21.413 18.584 22.36 16.922 22.36 15.084c0-3.125-2.977-5.66-6.645-5.66zm-2.376 3.255a.93.93 0 110 1.86.93.93 0 010-1.86zm4.752 0a.93.93 0 110 1.86.93.93 0 010-1.86z" />
@@ -1390,9 +1531,9 @@ class PS_Frontend_Gallery
             ], 403);
         }
 
-        $page = isset($_POST['page']) ? absint($_POST['page']) : 1;
-        $per_page = isset($_POST['per_page']) ? min(100, absint($_POST['per_page'])) : 20;
-        $category = isset($_POST['category']) ? sanitize_text_field($_POST['category']) : 'all';
+        $page = max(1, isset($_POST['page']) ? absint($_POST['page']) : 1);
+        $per_page = isset($_POST['per_page']) ? max(1, min(100, absint($_POST['per_page']))) : 20;
+        $category = isset($_POST['category']) ? sanitize_text_field(wp_unslash($_POST['category'])) : 'all';
 
         $args = [
             'post_type' => 'ps_item',
@@ -1455,7 +1596,6 @@ class PS_Frontend_Gallery
     {
         if (isset($_GET['pshare']) && sanitize_text_field(wp_unslash($_GET['pshare'])) === '1') {
             ?>
-            <script>document.body.classList.add('ps-share-mode');</script>
             <style>
                 /* --- 通用 HTML5 / 常见 class --- */
                 body.ps-share-mode header,
@@ -1531,7 +1671,7 @@ class PS_Frontend_Gallery
                 }
 
                 body.ps-share-mode .ps-gallery-container,
-                body.ps-share-mode .ps-product-single {
+                body.ps-share-mode .ps-single-product-wrapper {
                     margin: 0 auto !important;
                     width: 100% !important;
                     max-width: 100% !important;
@@ -1550,6 +1690,10 @@ class PS_Frontend_Gallery
     {
         if (!is_singular('ps_item') || !in_the_loop() || !is_main_query()) {
             return $content;
+        }
+
+        if (!$this->can_view_showroom_content()) {
+            return $this->get_private_showroom_markup();
         }
 
         $post_id = get_the_ID();
@@ -1573,6 +1717,12 @@ class PS_Frontend_Gallery
         $show_loading = $this->get_toggle_meta($post_id, '_ps_show_loading');
         $show_lead_time = $this->get_toggle_meta($post_id, '_ps_show_lead_time');
 
+        $has_specs = ($show_material === '1' && !empty($material))
+            || ($show_moq === '1' && !empty($moq))
+            || ($show_loading === '1' && !empty($loading))
+            || ($show_lead_time === '1' && !empty($lead_time))
+            || !empty($dynamic_specs);
+
         // 图廊配置（2026-08-15 改版：弃 swiper 轮播，竖排全展示 + 末图钉顶）
         $gallery_ids = $this->get_gallery_attachment_ids($post_id);
         $images_html = '';
@@ -1584,7 +1734,45 @@ class PS_Frontend_Gallery
             return '<figure class="ps-gitem">' . $img_tag . '</figure>';
         };
 
-        $clean_title = html_entity_decode(wp_strip_all_tags(get_the_title()), ENT_QUOTES, 'UTF-8');
+        $clean_title = $this->decode_clean_title(get_the_title());
+
+        // v3.8.0: 可配置展厅品牌眉标与 B2B 询盘 CTA（兼容多站点部署与过滤钩子）
+        $showroom_eyebrow = trim((string) apply_filters(
+            'ps_showroom_eyebrow',
+            (string) get_option('ps_showroom_eyebrow', '')
+        ));
+        $raw_inquiry_url = trim((string) apply_filters(
+            'ps_inquiry_url',
+            (string) get_option('ps_inquiry_url', '/contact/')
+        ));
+        $inquiry_href = '';
+        if ($raw_inquiry_url !== '' && strpos($raw_inquiry_url, '//') !== 0) {
+            $base_inquiry_url = (strpos($raw_inquiry_url, '/') === 0)
+                ? home_url($raw_inquiry_url)
+                : $raw_inquiry_url;
+            $inquiry_href = add_query_arg('model', $model ? $model : $clean_title, $base_inquiry_url);
+        }
+        $whatsapp_url = trim((string) apply_filters(
+            'ps_whatsapp_url',
+            (string) get_option('ps_whatsapp_url', '')
+        ));
+        $whatsapp_greeting = trim((string) apply_filters(
+            'ps_whatsapp_greeting',
+            (string) get_option('ps_whatsapp_greeting', 'Hi, I would like to inquire about:')
+        ));
+        $wa_href = '';
+        if ($whatsapp_url !== '') {
+            $wa_message = ($whatsapp_greeting !== '' ? $whatsapp_greeting . ' ' : '')
+                . $clean_title
+                . ($model ? ' (Model ' . $model . ')' : '')
+                . ': ' . get_permalink();
+            $wa_sep = (strpos($whatsapp_url, '?') !== false) ? '&' : '?';
+            $wa_href = $whatsapp_url . $wa_sep . 'text=' . rawurlencode($wa_message);
+        }
+        $cta_note = trim((string) apply_filters(
+            'ps_cta_note',
+            (string) get_option('ps_cta_note', '')
+        ));
 
         $hero_sizes = '(max-width:600px) 260px, (max-width:960px) 92vw, 580px';
         $wrap_webp = function (int $att_id, string $img_tag, bool $is_hero) use ($hero_sizes): string {
@@ -1641,8 +1829,8 @@ class PS_Frontend_Gallery
             <div class="ps-single-content">
 
                 <!-- 卡片 1: 基础信息 -->
-                <div class="ps-single-card ps-card-highlight">
-                    <h1 class="ps-single-title"><?php echo esc_html(get_the_title()); ?></h1>
+                <div class="ps-single-card ps-card-highlight"<?php echo $showroom_eyebrow !== '' ? ' data-eyebrow="' . esc_attr($showroom_eyebrow) . '"' : ''; ?>>
+                    <h1 class="ps-single-title"><?php echo esc_html($clean_title); ?></h1>
 
                     <div class="ps-single-meta-flex">
                         <?php if ($show_model === '1' && $model): ?>
@@ -1663,22 +1851,29 @@ class PS_Frontend_Gallery
                 <!-- 卡片 1.5: B2B 询盘 CTA -->
                 <div class="ps-single-card ps-cta-card">
                     <div class="ps-cta-row">
-                        <a class="ps-cta-btn ps-cta-primary" href="<?php echo esc_url(home_url('/contact/')); ?>?model=<?php echo esc_attr($model ? $model : $clean_title); ?>">
-                            Get Factory Quote
-                        </a>
-                        <a class="ps-cta-btn ps-cta-wa" href="https://wa.me/8613413294494?text=<?php echo rawurlencode('Hi Evergo, I am interested in ' . $clean_title . ($model ? ' (Model ' . $model . ')' : '') . ': ' . get_permalink()); ?>" target="_blank" rel="noopener">
-                            WhatsApp Us
-                        </a>
-                        <button class="ps-cta-copy" onclick="psCopyCurrentUrl()" aria-label="Copy link" title="Copy link">
+                        <?php if ($inquiry_href !== ''): ?>
+                            <a class="ps-cta-btn ps-cta-primary" href="<?php echo esc_url($inquiry_href); ?>">
+                                Get Factory Quote
+                            </a>
+                        <?php endif; ?>
+                        <?php if ($wa_href !== ''): ?>
+                            <a class="ps-cta-btn ps-cta-wa" href="<?php echo esc_url($wa_href); ?>" target="_blank" rel="noopener noreferrer">
+                                WhatsApp Us
+                            </a>
+                        <?php endif; ?>
+                        <button type="button" class="ps-cta-copy" onclick="psCopyCurrentUrl()" aria-label="Copy link" title="Copy link">
                             <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
                                 <path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z" />
                             </svg>
                         </button>
                     </div>
-                    <p class="ps-cta-note">Factory-direct OEM/ODM &middot; Foshan &middot; Reply within 24h</p>
+                    <?php if ($cta_note !== ''): ?>
+                        <p class="ps-cta-note"><?php echo esc_html($cta_note); ?></p>
+                    <?php endif; ?>
                 </div>
 
-                <!-- 卡片 2: 规格参数列表 -->
+                <!-- 卡片 2: 规格参数列表（无可见参数时不输出空卡片） -->
+                <?php if ($has_specs): ?>
                 <div class="ps-single-card">
                     <h3 class="ps-card-title">Specifications</h3>
                     <div class="ps-specs-list">
@@ -1718,6 +1913,7 @@ class PS_Frontend_Gallery
                         <?php endif; ?>
                     </div>
                 </div>
+                <?php endif; ?>
 
                 <!-- 卡片 3: 可选尺寸 (如果有) -->
                 <?php if (!empty($variants)): ?>
@@ -1755,21 +1951,48 @@ class PS_Frontend_Gallery
         </div>
 
         <script>
-            document.addEventListener('DOMContentLoaded', function () {
-                // 2026-08-15: swiper 已移除（图廊改为竖排全展示），仅保留复制链接逻辑
-            });
-
             function psCopyCurrentUrl() {
-                var dummy = document.createElement('input'), url = window.location.href;
-                document.body.appendChild(dummy);
-                dummy.value = url;
-                dummy.select();
-                document.execCommand('copy');
-                document.body.removeChild(dummy);
-
-                var toast = document.getElementById('ps-global-toast');
-                toast.classList.add('show');
-                setTimeout(function () { toast.classList.remove('show'); }, 2000);
+                var url = window.location.href;
+                function fallbackCopy(text) {
+                    var ta = document.createElement('textarea');
+                    ta.value = text;
+                    ta.setAttribute('readonly', '');
+                    ta.style.cssText = 'position:fixed;opacity:0;left:-9999px;top:0;';
+                    document.body.appendChild(ta);
+                    ta.select();
+                    try {
+                        ta.setSelectionRange(0, text.length);
+                    } catch (e) { /* noop */ }
+                    try {
+                        document.execCommand('copy');
+                    } catch (e) { /* noop */ }
+                    document.body.removeChild(ta);
+                }
+                function showCopiedToast() {
+                    var toast = document.getElementById('ps-global-toast');
+                    if (!toast) {
+                        return;
+                    }
+                    if (window.__psSingleToastTimer) {
+                        clearTimeout(window.__psSingleToastTimer);
+                    }
+                    toast.classList.add('show');
+                    window.__psSingleToastTimer = setTimeout(function () {
+                        toast.classList.remove('show');
+                        window.__psSingleToastTimer = null;
+                    }, 2000);
+                }
+                if (navigator.clipboard) {
+                    if (navigator.clipboard.writeText) {
+                        navigator.clipboard.writeText(url).then(showCopiedToast, function () {
+                            fallbackCopy(url);
+                            showCopiedToast();
+                        });
+                        return;
+                    }
+                }
+                fallbackCopy(url);
+                showCopiedToast();
             }
         </script>
         <?php

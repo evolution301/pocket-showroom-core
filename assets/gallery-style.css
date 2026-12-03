@@ -49,8 +49,7 @@
     left: 0;
     right: 0;
     bottom: 0;
-    background: rgba(46, 125, 50, 0.4);
-    /* Greenish overlay as requested in image analysis */
+    background: rgba(0, 0, 0, 0.4);
     z-index: 1;
 }
 
@@ -283,10 +282,6 @@ body.ps-hide-theme-header .elementor-location-header {
     pointer-events: none !important;
 }
 
-header, .site-header, #masthead, .elementor-location-header {
-    transition: transform 0.4s cubic-bezier(0.165, 0.84, 0.44, 1), opacity 0.4s ease !important;
-}
-
 /* Filter Buttons - Desktop: normal wrapping */
 .ps-filter-buttons {
     margin-bottom: 15px;
@@ -477,7 +472,6 @@ header, .site-header, #masthead, .elementor-location-header {
     transition: transform 0.3s cubic-bezier(0.165, 0.84, 0.44, 1), box-shadow 0.3s ease;
     cursor: pointer;
     box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
-    will-change: transform;
     content-visibility: auto;
     contain-intrinsic-size: 240px 320px;
 }
@@ -604,31 +598,30 @@ header, .site-header, #masthead, .elementor-location-header {
 }
 
 /*
- * 寮圭獥鎵撳紑鏃堕殣钘忎富棰樼殑 header / footer / admin bar
- * 鍏煎 Top 20+ WordPress 涓婚锛? * - HTML5 閫氱敤: header, footer
- * - 閫氱敤 class: .site-header, .site-footer, #masthead, #colophon
+ * 弹窗打开时隐藏主题的 header / footer / admin bar
+ * 兼容 Top 20+ WordPress 主题：
+ * - HTML5 通用: header, footer
+ * - 通用 class: .site-header, .site-footer, #masthead, #colophon
  * - Astra: .ast-above-header, .ast-below-header, .main-header-bar-wrap
  * - Elementor / Hello: .elementor-location-header/footer, [data-elementor-type]
  * - Divi: #main-header, #main-footer, #top-header, .et-l--header/footer, #et-footer-nav
  * - Avada: .fusion-header-wrapper, .fusion-footer, .fusion-footer-widget-area
- * - OceanWP: #site-header, #sidr, .footer-widgets, #footer-bottom
- * - GeneratePress: .site-header, .main-navigation, .site-footer
- * - Neve: .hfg_header, .hfg_footer
+ * - OceanWP: #site-header, #site-navigation-wrap, .footer-widgets, #footer-bottom
+ * - GeneratePress: .site-header, .main-navigation, .site-footer, .site-info
+ * - Neve: .hfg_header, .hfg_footer, .nv-header
  * - Kadence: .site-header-row, .site-footer-wrap
  * - Blocksy: header[data-id="type-1"], footer.ct-footer
  * - BeTheme: #Header_wrapper, #Top_bar, #Footer
  * - Sydney: .header-wrap, .site-footer
- * - Flavor/flavor Builder: #flavor-header, #flavor-footer
- * - Enfold / flavor: #header, #socket, .avia-footer
- * - Developer themes: .nv-header, .starter-header
- * - WordPress admin bar
+ * - Enfold: #header, #socket, .avia-footer
+ * - WordPress admin bar: #wpadminbar
  */
 body.ps-modal-open,
 body.ps-share-open {
     overflow: hidden;
 }
 
-/* --- 閫氱敤 HTML5 / 甯歌 class --- */
+/* --- 通用 HTML5 / 常见 class --- */
 body.ps-modal-open>header,
 body.ps-modal-open>footer,
 body.ps-modal-open>.site-header,
@@ -685,18 +678,15 @@ body.ps-modal-open #Top_bar,
 body.ps-modal-open #Footer,
 /* --- Sydney --- */
 body.ps-modal-open .header-wrap,
-/* --- flavor / flavor-builder --- */
-body.ps-modal-open #flavor-header,
-body.ps-modal-open #flavor-footer,
-/* --- flavor (flavor) --- */
+/* --- Enfold --- */
 body.ps-modal-open #header,
 body.ps-modal-open #socket,
 body.ps-modal-open .avia-footer,
 /* --- WordPress admin bar --- */
 body.ps-modal-open #wpadminbar,
 
-/* ===== 浠ヤ笅鏄?ps-share-open 鐨勫悓姝ヨ鍒?===== */
-/* --- 閫氱敤 HTML5 / 甯歌 class --- */
+/* ===== 以下是 ps-share-open 的同步规则 ===== */
+/* --- 通用 HTML5 / 常见 class --- */
 body.ps-share-open>header,
 body.ps-share-open>footer,
 body.ps-share-open>.site-header,
@@ -753,10 +743,7 @@ body.ps-share-open #Top_bar,
 body.ps-share-open #Footer,
 /* --- Sydney --- */
 body.ps-share-open .header-wrap,
-/* --- flavor / flavor-builder --- */
-body.ps-share-open #flavor-header,
-body.ps-share-open #flavor-footer,
-/* --- flavor (flavor) --- */
+/* --- Enfold --- */
 body.ps-share-open #header,
 body.ps-share-open #socket,
 body.ps-share-open .avia-footer,
@@ -873,79 +860,6 @@ body.ps-share-open #wpadminbar {
     margin-top: 0;
     font-size: 24px;
     margin-bottom: 10px;
-}
-
-.ps-header-meta {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding-bottom: 15px;
-    border-bottom: 1px solid #eee;
-    margin-bottom: 20px;
-}
-
-.ps-sku {
-    color: var(--ps-text-secondary);
-    font-size: 14px;
-}
-
-.ps-price-large {
-    font-size: 16px;
-    font-weight: bold;
-    color: var(--ps-primary-color);
-}
-
-.ps-meta-table {
-    margin-bottom: 25px;
-}
-
-.ps-meta-row {
-    display: flex;
-    justify-content: space-between;
-    padding: 8px 0;
-    border-bottom: 1px solid var(--ps-bg-secondary);
-    font-size: 14px;
-}
-
-.ps-meta-row span {
-    color: var(--ps-text-secondary);
-}
-
-/* Variants Table */
-.ps-variants-section {
-    margin-bottom: 25px;
-}
-
-.ps-variants-section h4 {
-    margin: 0 0 10px 0;
-    font-size: 14px;
-    text-transform: uppercase;
-    color: #333;
-}
-
-.ps-variants-table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 13px;
-}
-
-.ps-variants-table th,
-.ps-variants-table td {
-    text-align: left;
-    padding: 8px;
-    border: 1px solid #eee;
-}
-
-.ps-variants-table th {
-    background: #f9f9f9;
-    font-weight: 600;
-    color: #555;
-}
-
-.ps-desc {
-    color: #444;
-    line-height: 1.6;
-    font-size: 14px;
 }
 
 .ps-loader {
@@ -1278,7 +1192,7 @@ body.ps-share-open #wpadminbar {
 
 .ps-modal-share-btn.ps-wechat {
     color: #07C160;
-    border-color: var(--ps-primary-hover);
+    border-color: #07C160;
 }
 
 .ps-modal-share-btn.ps-wechat:hover {
@@ -1655,7 +1569,7 @@ body.ps-share-open #wpadminbar {
     background: var(--ps-primary-color);
     color: var(--ps-button-text-color, #fff);
     transform: translateY(-2px);
-    box-shadow: 0 6px 20px rgba(0, 124, 186, 0.25);
+    box-shadow: 0 6px 20px rgba(var(--ps-primary-rgb), 0.25);
 }
 
 .ps-load-more-btn.loading {
@@ -1664,12 +1578,30 @@ body.ps-share-open #wpadminbar {
     pointer-events: none;
 }
 
-/* Fix F6: Respect user's motion preferences */
+/* Fix F6: Respect user's motion preferences (scoped to Pocket Showroom containers) */
 @media (prefers-reduced-motion: reduce) {
-
-    *,
-    *::before,
-    *::after {
+    .ps-banner,
+    .ps-banner *,
+    .ps-banner *::before,
+    .ps-banner *::after,
+    .ps-gallery-container,
+    .ps-gallery-container *,
+    .ps-gallery-container *::before,
+    .ps-gallery-container *::after,
+    .ps-single-product-wrapper,
+    .ps-single-product-wrapper *,
+    .ps-single-product-wrapper *::before,
+    .ps-single-product-wrapper *::after,
+    .ps-modal,
+    .ps-modal *,
+    .ps-modal *::before,
+    .ps-modal *::after,
+    .ps-share-sheet-overlay,
+    .ps-share-sheet-overlay *,
+    .ps-qr-modal-overlay,
+    .ps-qr-modal-overlay *,
+    .ps-toast,
+    #ps-global-toast {
         animation-duration: 0.01ms !important;
         animation-iteration-count: 1 !important;
         transition-duration: 0.01ms !important;
@@ -1799,9 +1731,9 @@ body.single-ps_item.elementor-page .elementor-section-wrap {
     padding-bottom: 26px;
 }
 
-/* Eyebrow — single page only, not in modal */
-.ps-single-product-wrapper .ps-card-highlight::before {
-    content: 'EVERGO SHOWROOM';
+/* Eyebrow — single page only, not in modal; hidden cleanly when empty */
+.ps-single-product-wrapper .ps-card-highlight[data-eyebrow]:not([data-eyebrow=""])::before {
+    content: attr(data-eyebrow);
     display: block;
     font-family: var(--primitive-font-heading, 'Archivo'), sans-serif;
     font-size: 11px;
@@ -2155,9 +2087,17 @@ body.rtl .ps-watermark {
     left: 10px;
 }
 
-body.rtl .ps-variants-table th,
-body.rtl .ps-variants-table td {
-    text-align: right;
+body.rtl .ps-share-btn {
+    right: auto;
+    left: 10px;
+}
+
+@media (max-width: 767px) {
+    body.rtl .ps-filter-buttons-wrapper::after {
+        right: auto;
+        left: 0;
+        background: linear-gradient(to left, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 1) 100%);
+    }
 }
 
 @media (max-width: 768px) {

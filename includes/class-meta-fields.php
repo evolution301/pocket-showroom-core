@@ -128,28 +128,44 @@ class PS_Meta_Fields
         if (file_exists($template_path)) {
             include $template_path;
         } else {
-            echo '<div class="error"><p>' . __('Meta box template not found.', 'pocket-showroom') . '</p></div>';
+            echo '<div class="error"><p>' . esc_html__('Meta box template not found.', 'pocket-showroom') . '</p></div>';
         }
     }
 
+    /**
+     * 保存产品元数据、规格变体、自定义属性与图库（全量 wp_unslash + 修订版守卫 + 结构校验）。
+     *
+     * @param int $post_id 当前保存的文章 ID。
+     * @return void
+     */
     public function save_meta_box($post_id)
     {
         // Security & permissions checks
-        if (!isset($_POST['ps_meta_box_nonce']))
+        if (!isset($_POST['ps_meta_box_nonce'])) {
             return;
-        if (!wp_verify_nonce($_POST['ps_meta_box_nonce'], 'ps_save_meta_box_data'))
+        }
+        $nonce = sanitize_text_field((string) wp_unslash($_POST['ps_meta_box_nonce']));
+        if (!wp_verify_nonce($nonce, 'ps_save_meta_box_data')) {
             return;
-        if (defined('DOING_AUTOSAVE') && DOING_AUTOSAVE)
+        }
+        if (defined('DOING_AUTOSAVE') && DOING_AUTOSAVE) {
             return;
-        if (!current_user_can('edit_post', $post_id))
+        }
+        if (wp_is_post_revision($post_id) || (function_exists('wp_is_post_autosave') && wp_is_post_autosave($post_id))) {
             return;
-        if (get_post_type($post_id) !== 'ps_item')
+        }
+        if (!current_user_can('edit_post', $post_id)) {
             return;
+        }
+        if (get_post_type($post_id) !== 'ps_item') {
+            return;
+        }
 
         // If it's inline-save (Quick Edit), ONLY update gallery and return early to prevent data loss
-        if (isset($_POST['action']) && $_POST['action'] === 'inline-save') {
+        $action = isset($_POST['action']) ? sanitize_text_field((string) wp_unslash($_POST['action'])) : '';
+        if ($action === 'inline-save') {
             if (isset($_POST['_ps_gallery_images'])) {
-                $gallery_ids = $this->sanitize_gallery_ids((string) $_POST['_ps_gallery_images']);
+                $gallery_ids = $this->sanitize_gallery_ids((string) wp_unslash($_POST['_ps_gallery_images']));
                 update_post_meta($post_id, '_ps_gallery_images', $gallery_ids);
                 if (!empty($gallery_ids)) {
                     $ids_array = explode(',', $gallery_ids);
@@ -165,7 +181,7 @@ class PS_Meta_Fields
 
         $duplicate_model = null;
         if (isset($_POST['_ps_model'])) {
-            $candidate_model = $this->normalize_sku((string) $_POST['_ps_model']);
+            $candidate_model = $this->normalize_sku((string) wp_unslash($_POST['_ps_model']));
             if ($candidate_model !== '' && $this->sku_exists_on_another_product($candidate_model, (int) $post_id)) {
                 $duplicate_model = $candidate_model;
                 $this->set_admin_notice(
@@ -182,16 +198,17 @@ class PS_Meta_Fields
         $fields = ['_ps_model', '_ps_material', '_ps_moq', '_ps_loading', '_ps_lead_time', '_ps_list_price'];
         foreach ($fields as $field) {
             if (isset($_POST[$field])) {
+                $raw_value = (string) wp_unslash($_POST[$field]);
                 if ($field === '_ps_model') {
                     if ($duplicate_model !== null) {
                         continue;
                     }
 
-                    update_post_meta($post_id, $field, $this->normalize_sku((string) $_POST[$field]));
+                    update_post_meta($post_id, $field, $this->normalize_sku($raw_value));
                     continue;
                 }
 
-                update_post_meta($post_id, $field, sanitize_text_field($_POST[$field]));
+                update_post_meta($post_id, $field, sanitize_text_field($raw_value));
             }
         }
 
@@ -212,15 +229,21 @@ class PS_Meta_Fields
             update_post_meta($post_id, $toggle, $value);
         }
 
-        // Save Size Variants
+        // Save Size Variants（防御非数组脏输入与缺失键）
         if (isset($_POST['_ps_size_variants']) && is_array($_POST['_ps_size_variants'])) {
+            $raw_variants = wp_unslash($_POST['_ps_size_variants']);
             $size_variants = [];
-            foreach ($_POST['_ps_size_variants'] as $variant) {
-                if (!empty($variant['label']) || !empty($variant['value'])) {
+            foreach ($raw_variants as $variant) {
+                if (!is_array($variant)) {
+                    continue;
+                }
+                $label = isset($variant['label']) ? sanitize_text_field((string) $variant['label']) : '';
+                $value = isset($variant['value']) ? sanitize_text_field((string) $variant['value']) : '';
+                if ($label !== '' || $value !== '') {
                     $size_variants[] = [
-                        'label' => sanitize_text_field($variant['label']),
-                        'value' => sanitize_text_field($variant['value']),
-                        'show' => isset($variant['show']) ? '1' : '0'
+                        'label' => $label,
+                        'value' => $value,
+                        'show' => (isset($variant['show']) && (string) $variant['show'] !== '0') ? '1' : '0',
                     ];
                 }
             }
@@ -229,21 +252,25 @@ class PS_Meta_Fields
             delete_post_meta($post_id, '_ps_size_variants');
         }
 
-        // Save Dynamic Specs
+        // Save Dynamic Specs（显式归一 show 为 '1' | '0'）
         if (isset($_POST['_ps_dynamic_specs']) && is_array($_POST['_ps_dynamic_specs'])) {
-            $keys = isset($_POST['_ps_dynamic_specs']['key']) && is_array($_POST['_ps_dynamic_specs']['key']) ? $_POST['_ps_dynamic_specs']['key'] : [];
-            $vals = isset($_POST['_ps_dynamic_specs']['val']) && is_array($_POST['_ps_dynamic_specs']['val']) ? $_POST['_ps_dynamic_specs']['val'] : [];
-            $shows = isset($_POST['_ps_dynamic_specs']['show']) && is_array($_POST['_ps_dynamic_specs']['show']) ? $_POST['_ps_dynamic_specs']['show'] : [];
+            $raw_specs = wp_unslash($_POST['_ps_dynamic_specs']);
+            $keys = isset($raw_specs['key']) && is_array($raw_specs['key']) ? $raw_specs['key'] : [];
+            $vals = isset($raw_specs['val']) && is_array($raw_specs['val']) ? $raw_specs['val'] : [];
+            $shows = isset($raw_specs['show']) && is_array($raw_specs['show']) ? $raw_specs['show'] : [];
 
             $dynamic_specs = [];
 
             $count = min(count($keys), count($vals));
             for ($i = 0; $i < $count; $i++) {
-                if (!empty($keys[$i])) {
+                $spec_key = isset($keys[$i]) ? sanitize_text_field((string) $keys[$i]) : '';
+                $spec_val = isset($vals[$i]) ? sanitize_text_field((string) $vals[$i]) : '';
+                if ($spec_key !== '') {
+                    $raw_show = isset($shows[$i]) ? sanitize_text_field((string) $shows[$i]) : '1';
                     $dynamic_specs[] = [
-                        'key' => sanitize_text_field($keys[$i]),
-                        'val' => sanitize_text_field($vals[$i]),
-                        'show' => isset($shows[$i]) ? sanitize_text_field($shows[$i]) : '1'
+                        'key' => $spec_key,
+                        'val' => $spec_val,
+                        'show' => ($raw_show === '0') ? '0' : '1',
                     ];
                 }
             }
@@ -254,7 +281,7 @@ class PS_Meta_Fields
 
         // Save Gallery
         if (isset($_POST['_ps_gallery_images'])) {
-            $gallery_ids = $this->sanitize_gallery_ids((string) $_POST['_ps_gallery_images']);
+            $gallery_ids = $this->sanitize_gallery_ids((string) wp_unslash($_POST['_ps_gallery_images']));
             update_post_meta($post_id, '_ps_gallery_images', $gallery_ids);
 
             if (!empty($gallery_ids)) {
@@ -268,22 +295,36 @@ class PS_Meta_Fields
         }
     }
 
+    /**
+     * 渲染 [ps_data] 短代码：遵循对应 _ps_show_* 可见性开关并强制字符串转义。
+     *
+     * @param array|string $atts 短代码属性。
+     * @return string 转义后的字段值或空字符串。
+     */
     public function render_shortcode($atts)
     {
         $atts = shortcode_atts(['key' => 'model'], $atts, 'ps_data');
         global $post;
-        if (!$post)
-            return '';
-
-        // Whitelist allowed keys to prevent arbitrary meta access
-        $allowed_keys = ['model', 'material', 'moq', 'loading', 'lead_time', 'list_price'];
-        if (!in_array($atts['key'], $allowed_keys, true)) {
+        if (!is_object($post) || empty($post->ID)) {
             return '';
         }
 
-        $meta_key = '_ps_' . $atts['key'];
-        $value = get_post_meta($post->ID, $meta_key, true);
-        return esc_html($value);
+        // Whitelist allowed keys to prevent arbitrary meta access
+        $allowed_keys = ['model', 'material', 'moq', 'loading', 'lead_time', 'list_price'];
+        $key = (string) $atts['key'];
+        if (!in_array($key, $allowed_keys, true)) {
+            return '';
+        }
+
+        $post_id = (int) $post->ID;
+        // 若该字段的可见性开关已关闭，短代码同样返回空，防止信息泄露
+        if ($this->get_toggle_meta($post_id, '_ps_show_' . $key) !== '1') {
+            return '';
+        }
+
+        $meta_key = '_ps_' . $key;
+        $value = get_post_meta($post_id, $meta_key, true);
+        return esc_html((string) $value);
     }
 
     public function add_media_column($columns)
@@ -302,12 +343,25 @@ class PS_Meta_Fields
         return $new_columns;
     }
 
+    /**
+     * 渲染后台产品列表页的“媒体数量”列：直接统计已清洗的图库 ID 与缩略图 ID，彻底消除 N+1 附件查询。
+     *
+     * @param string $column_name 列标识。
+     * @param int    $post_id     产品 ID。
+     * @return void
+     */
     public function render_media_column($column_name, $post_id)
     {
         if ($column_name === 'ps_media') {
-            $gallery_ids = $this->sanitize_gallery_ids((string) get_post_meta($post_id, '_ps_gallery_images', true));
-            $count = empty($gallery_ids) ? 0 : count(explode(',', $gallery_ids));
-            echo '<span class="dashicons dashicons-format-gallery" style="vertical-align: middle;"></span> <span style="vertical-align: middle;">' . $count . '</span>';
+            $raw_gallery = (string) get_post_meta($post_id, '_ps_gallery_images', true);
+            $ids = array_values(array_unique(array_filter(array_map('absint', explode(',', $raw_gallery)))));
+            $thumb_id = (int) get_post_meta($post_id, '_thumbnail_id', true);
+            if (empty($ids) && $thumb_id > 0) {
+                $ids = [$thumb_id];
+            }
+            $gallery_ids = implode(',', $ids);
+            $count = count($ids);
+            echo '<span class="dashicons dashicons-format-gallery" style="vertical-align: middle;"></span> <span style="vertical-align: middle;">' . esc_html((string) $count) . '</span>';
             echo '<div class="ps-qe-gallery-data" style="display:none;">' . esc_attr($gallery_ids) . '</div>';
         }
     }
@@ -351,7 +405,7 @@ class PS_Meta_Fields
     private function get_toggle_meta(int $post_id, string $meta_key): string
     {
         $value = get_post_meta($post_id, $meta_key, true);
-        return ($value !== '') ? $value : '1';
+        return ($value !== '') ? (string) $value : '1';
     }
 
     public function disable_block_editor_for_ps_item(bool $use_block_editor, string $post_type): bool
@@ -435,8 +489,16 @@ class PS_Meta_Fields
 
         $ids = array_filter(array_map('absint', explode(',', $gallery_ids)));
         $ids = array_values(array_unique($ids));
-        $valid_ids = [];
+        if (empty($ids)) {
+            return '';
+        }
 
+        // 批量预热附件缓存，避免保存图库时逐张触发数据库查询
+        if (function_exists('_prime_post_caches')) {
+            _prime_post_caches($ids, false, true);
+        }
+
+        $valid_ids = [];
         foreach ($ids as $id) {
             if (get_post($id) && wp_attachment_is_image($id)) {
                 $valid_ids[] = $id;
